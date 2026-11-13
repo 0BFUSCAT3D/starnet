@@ -19,13 +19,34 @@
    explicit escape hatch for an environment where the lookup cannot work (set in the owner's own process env —
    nothing a local stranger can reach).
 
-   What this does NOT claim: a process running as the SAME user (including a command an agent was allowed to run)
-   still passes. Same-user isolation is the OS's job (see apiauth.js THREAT MODEL).
+   THE STATION'S OWN CHILDREN NEVER GET IT (reason 'station-child'). The token is the owner's authority: it flips the
+   master bypass, approves plugins and hooks, adds connectors, trusts folders, pairs a phone. A command an agent runs
+   (shell.exec, a background process, a terminal session, a plugin, the station browser) is a process of the same OS
+   user, so the user check alone handed it the token: `curl http://127.0.0.1:<port>/` from an agent's shell, then
+   POST /api/permissions/bypass, turned every guardrail off from inside a restricted run. After the user check, the
+   peer's process LINEAGE is read (deps.processTable; on Linux /proc) and a peer that descends from this sidecar is
+   refused. No station program needs the page token: the desktop page is keyed by the shell, and the CLI and the
+   MCP/ACP bridges are started by the person or their editor, never by the station. A link in the chain counts only
+   when the parent is not younger than the child, so a recycled PID is never taken for a parent.
+
+   What this does NOT claim.
+   - A process running as the SAME user that the station did NOT start still passes. Same-user isolation is the OS's
+     job (see apiauth.js THREAT MODEL).
+   - Lineage is read from parent links, so a command that DETACHES and outlives every ancestor between it and the
+     station (Windows keeps a dead parent's PID; POSIX reparents to init) is no longer provably ours and passes. This
+     closes the direct path and the forms a steered agent reaches for; the durable fix is the OS containment shell.js
+     already names (a Job Object / restricted token the station can ask about).
+   - Linux: the peer PID is found by matching the socket inode under /proc/<pid>/fd. A peer whose fds this user
+     cannot read (a non-dumpable process, e.g. a sandboxed browser) has no PID to judge and keeps the old verdict.
 
      parseNetstatPid(text, { clientAddress, clientPort, serverAddress, serverPort }) -> pid | null
      tasklistListsPid(text, pid) -> boolean
      parseProcNetTcpUid(text, { clientAddress, clientPort, serverAddress, serverPort }) -> uid | null
+     parseProcNetTcpRow(text, same) -> { uid, inode } | null
      parseLsofOwners(text, selfPid, query?) -> [{ pid, uid }]
+     parsePsTable(text) -> [{ pid, ppid, created: 0 }]            (`ps -axo pid=,ppid=`)
+     parseProcStatPpid(text) -> ppid | null                       (/proc/<pid>/stat)
+     isStationChild(rows, peerPid, stationPid) -> boolean         rows: [{ pid, ppid, created }] (created 0 = unknown)
      makePeerOwnerCheck(deps) -> async ({ remoteAddress, remotePort, localAddress, localPort }) -> { ok, reason, pid? } */
 'use strict';
 
@@ -74,7 +95,8 @@ function procLoopbackAddresses(address) {
 }
 // /proc/net/tcp row: `sl local_address rem_address st tx:rx tr:tm retrnsmt uid ...`, addresses as HEXADDR:HEXPORT.
 // The client end is the row whose LOCAL port is the client's port and whose REMOTE port is ours, on loopback.
-function parseProcNetTcpUid(text, q) {
+function parseProcNetTcpUid(text, q) { const r = parseProcNetTcpRow(text, q); return r ? r.uid : null; }
+function parseProcNetTcpRow(text, q) {
   const cp = hexPort(q.clientPort), sp = hexPort(q.serverPort);
   const client = procLoopbackAddresses(q.clientAddress), server = procLoopbackAddresses(q.serverAddress);
   if (!client.length || !server.length) return null;
@@ -85,10 +107,52 @@ function parseProcNetTcpUid(text, q) {
     const loc = String(f[1]).toUpperCase().split(':'), rem = String(f[2]).toUpperCase().split(':');
     if (loc.length !== 2 || rem.length !== 2 || loc[1] !== cp || rem[1] !== sp) continue;
     if (!client.includes(loc[0]) || !server.includes(rem[0])) continue;
-    const uid = Number(f[7]);
-    if (Number.isInteger(uid) && uid >= 0) return uid;
+    const uid = Number(f[7]), inode = Number(f[9]);
+    if (Number.isInteger(uid) && uid >= 0) return { uid, inode: Number.isInteger(inode) && inode > 0 ? inode : 0 };
   }
   return null;
+}
+// `ps -axo pid=,ppid=` prints one `  pid  ppid` pair per line. POSIX never leaves a dangling parent (an orphan is
+// reparented), so no creation time is needed to trust a link: created stays 0 = unknown.
+function parsePsTable(text) {
+  const rows = [];
+  String(text || '').split(/\r?\n/).forEach(l => {
+    const m = l.trim().match(/^(\d+)\s+(\d+)$/);
+    if (m && Number(m[1]) > 0) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), created: 0 });
+  });
+  return rows;
+}
+// /proc/<pid>/stat is `pid (comm) state ppid ...`; comm may itself hold spaces and parentheses: read after the LAST ')'.
+function parseProcStatPpid(text) {
+  const s = String(text || ''), i = s.lastIndexOf(')');
+  if (i < 0) return null;
+  const f = s.slice(i + 1).trim().split(/\s+/);
+  const ppid = Number(f[1]);
+  return (f.length > 1 && Number.isInteger(ppid) && ppid >= 0) ? ppid : null;
+}
+/* Does peerPid descend from stationPid? Walk the parent links upward. A link child -> parent is believed only when the
+   parent has a row and, where both creation times are known, the parent is not YOUNGER than the child (Windows keeps
+   a dead parent's PID on its orphan, and that PID can be reused by a stranger). The walk stops at the first link it
+   cannot believe: an unprovable ancestry is "not shown to be ours", never a guess. Bounded and cycle-safe. */
+const MAX_LINEAGE = 64;
+function isStationChild(rows, peerPid, stationPid) {
+  const peer = Number(peerPid), station = Number(stationPid);
+  if (!(peer > 0) || !(station > 0) || peer === station || !Array.isArray(rows)) return false;
+  const byPid = new Map();
+  for (const r of rows) if (r && Number(r.pid) > 0 && !byPid.has(Number(r.pid))) byPid.set(Number(r.pid), r);
+  const seen = new Set();
+  let cur = byPid.get(peer);
+  for (let i = 0; cur && i < MAX_LINEAGE; i++) {
+    if (seen.has(Number(cur.pid))) return false;
+    seen.add(Number(cur.pid));
+    const parent = byPid.get(Number(cur.ppid));
+    if (!parent) return false;
+    const pc = Number(parent.created) || 0, cc = Number(cur.created) || 0;
+    if (pc > 0 && cc > 0 && pc > cc) return false;
+    if (Number(parent.pid) === station) return true;
+    cur = parent;
+  }
+  return false;
 }
 // `lsof -F pufn` groups process pid/uid and each socket's numeric local->remote name. A port filter alone
 // can also list a same-port socket belonging to an unrelated process: require the exact connection.
@@ -113,7 +177,11 @@ function parseLsofOwners(text, selfPid, q) {
 }
 
 /* deps: { platform, run(exe, args) -> Promise<{ ok, stdout }>, readFile(path) -> Promise<string>, selfPid, uid,
-           winUser, winSystemDir, trustAll }
+           winUser, winSystemDir, trustAll,
+           processTable() -> Promise<[{ pid, ppid, created }]>   win32/darwin lineage source; REJECTS when it cannot answer
+           readdir(path) -> Promise<string[]>, readlink(path) -> Promise<string>   linux: socket inode -> pid }
+   The lineage check runs only where its source is supplied (selfPid + processTable, or on Linux selfPid + readdir +
+   readlink): a host that wires none keeps the user check alone.
    Check ownership for every request: a PID may be recycled for another user, so even a short-lived positive
    PID cache is not evidence about the current socket owner. */
 function makePeerOwnerCheck(deps) {
@@ -130,24 +198,72 @@ function makePeerOwnerCheck(deps) {
     const tl = await d.run(sys + '\\tasklist.exe', ['/FI', 'PID eq ' + pid, '/FI', 'USERNAME eq ' + d.winUser, '/FO', 'CSV', '/NH']);
     if (!tl || !tl.ok) return { ok: false, reason: 'lookup-failed', pid };
     if (!tasklistListsPid(tl.stdout, pid)) return { ok: false, reason: 'other-user', pid };
-    return { ok: true, reason: 'same-user', pid };
+    return lineage([pid]);
+  }
+  // The user check passed for these PIDs; now refuse the station's own descendants. FAIL CLOSED like the rest: a
+  // table that cannot be read, or that does not list the peer, proves nothing.
+  async function lineage(pids) {
+    const pass = { ok: true, reason: 'same-user', pid: pids[0] };
+    if (!(Number(d.selfPid) > 0) || typeof d.processTable !== 'function') return pass;
+    let rows = null;
+    try { rows = await d.processTable(); } catch (_) { rows = null; }
+    if (!Array.isArray(rows) || !rows.length) return { ok: false, reason: 'lookup-failed', pid: pids[0] };
+    for (const p of pids) {
+      if (!rows.some(r => r && Number(r.pid) === Number(p))) return { ok: false, reason: 'lookup-failed', pid: p };
+      if (isStationChild(rows, p, d.selfPid)) return { ok: false, reason: 'station-child', pid: p };
+    }
+    return pass;
+  }
+  // Linux: every process holding the peer socket (an inherited fd is held by more than one), by inode.
+  async function linuxSocketPids(inode) {
+    const want = 'socket:[' + inode + ']', out = [];
+    let procs = []; try { procs = await d.readdir('/proc'); } catch (_) { return out; }
+    for (const name of procs) {
+      if (!/^\d+$/.test(name) || Number(name) === Number(d.selfPid)) continue;
+      let fds = []; try { fds = await d.readdir('/proc/' + name + '/fd'); } catch (_) { continue; }
+      for (const fd of fds) {
+        let target = ''; try { target = await d.readlink('/proc/' + name + '/fd/' + fd); } catch (_) { continue; }
+        if (target === want) { out.push(Number(name)); break; }
+      }
+    }
+    return out;
+  }
+  async function linuxLineage(pid) {
+    const rows = []; let cur = Number(pid);
+    for (let i = 0; cur > 0 && i <= MAX_LINEAGE; i++) {
+      let stat = ''; try { stat = await d.readFile('/proc/' + cur + '/stat'); } catch (_) { break; }
+      const ppid = parseProcStatPpid(stat);
+      if (ppid == null) break;
+      rows.push({ pid: cur, ppid, created: 0 });
+      cur = ppid;
+    }
+    return rows;
   }
   async function linux(q) {
-    let uid = null;
+    let row = null;
     for (const f of ['/proc/net/tcp', '/proc/net/tcp6']) {
       let t = ''; try { t = await d.readFile(f); } catch (_) { t = ''; }
-      uid = parseProcNetTcpUid(t, q);
-      if (uid != null) break;
+      row = parseProcNetTcpRow(t, q);
+      if (row) break;
     }
-    if (uid == null) return { ok: false, reason: 'peer-not-found' };
-    return uid === Number(d.uid) ? { ok: true, reason: 'same-user' } : { ok: false, reason: 'other-user' };
+    if (!row) return { ok: false, reason: 'peer-not-found' };
+    if (row.uid !== Number(d.uid)) return { ok: false, reason: 'other-user' };
+    const pass = { ok: true, reason: 'same-user' };
+    if (!(Number(d.selfPid) > 0) || !row.inode || typeof d.readdir !== 'function' || typeof d.readlink !== 'function') return pass;
+    const pids = await linuxSocketPids(row.inode);
+    for (const p of pids) {
+      if (isStationChild(await linuxLineage(p), p, d.selfPid)) return { ok: false, reason: 'station-child', pid: p };
+    }
+    if (pids.length) pass.pid = pids[0];
+    return pass;
   }
   async function darwin(q) {
     const r = await d.run('/usr/sbin/lsof', ['-nP', '-iTCP:' + Number(q.clientPort), '-sTCP:ESTABLISHED', '-F', 'pufn']);
     // lsof exits 1 when it lists nothing — that is "no visible owner", not a tool failure
     const rows = parseLsofOwners(r && r.stdout, d.selfPid, q);
     if (!rows.length) return { ok: false, reason: (r && (r.ok || r.code === 1)) ? 'peer-not-found' : 'lookup-failed' };
-    return rows.every(x => x.uid === Number(d.uid)) ? { ok: true, reason: 'same-user', pid: rows[0].pid } : { ok: false, reason: 'other-user', pid: rows[0].pid };
+    if (!rows.every(x => x.uid === Number(d.uid))) return { ok: false, reason: 'other-user', pid: rows[0].pid };
+    return lineage(rows.map(x => x.pid));
   }
 
   return async function check(q) {
@@ -163,4 +279,5 @@ function makePeerOwnerCheck(deps) {
   };
 }
 
-module.exports = { makePeerOwnerCheck, parseNetstatPid, tasklistListsPid, parseProcNetTcpUid, parseLsofOwners, endpointOf };
+module.exports = { makePeerOwnerCheck, parseNetstatPid, tasklistListsPid, parseProcNetTcpUid, parseProcNetTcpRow, parseLsofOwners,
+  parsePsTable, parseProcStatPpid, isStationChild, endpointOf };

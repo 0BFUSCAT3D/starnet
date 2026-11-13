@@ -64,11 +64,26 @@
     // normalized cwd form, so there is no safe way to tell a root path from a flag — backslash-rooted only.
     { re: /(^|[\s"'`=(])\\(?![\\])/, why: 'drive-root paths (\\…) are not allowed — use paths inside your workspace', names: ['\\…'] },
     // unnamed: not a path form; the refusal itself names it
-    { re: /\.checkpoints|permissions\.allow|\.notebook\.json|channels[\\/]+secrets|codex[\\/]+tokens|ledger\.jsonl|cron\.jobs\.json/i, why: 'that path is a protected harness control file', names: [] }
+    // permissions.bypass.json is the master FULL BYPASS switch and is read at boot (a write to it IS the switch);
+    // connectors/servicekeys.json, the grok/kimi sign-in tokens and .secrets/remote.json (the Remote private key and
+    // paired devices) are credentials of the same rank as the codex tokens already listed here.
+    { re: /\.checkpoints|permissions\.(?:allow|bypass)|\.notebook\.json|channels[\\/]+secrets|(?:codex|grok|kimi)[\\/]+tokens|connectors[\\/]+servicekeys|\.secrets[\\/]+(?:remote|spotify)\.json|ledger\.jsonl|cron\.jobs\.json/i, why: 'that path is a protected harness control file', names: [] }
   ].map(function (r) { return Object.freeze({ re: r.re, why: r.why, names: Object.freeze(r.names) }); }));
   function escapesWorkspace(cmd) {
     for (const rule of FLOOR_RULES) if (rule.re.test(cmd)) return rule.why;
     return null;
+  }
+  /* THE STATION'S OWN PORT IS NOT A COMMAND'S TO CALL. The loopback API is the owner's control surface (the bypass
+     switch, approvals, connectors, pairing); web_fetch and the browser already refuse loopback, and the shell was the
+     one tool left that could name it. The page token is withheld from a station child regardless (peerowner.js
+     'station-child') — that is the fence; this is the same kind of text floor as the rules above, so the obvious form
+     is refused with a reason instead of failing quietly. Checked in EVERY mode: no run, Full Power included, has a
+     reason to drive the station that is running it. Inert when the host names no port. */
+  function reachesStation(cmd, port) {
+    port = Number(port);
+    if (!Number.isInteger(port) || port <= 0) return null;
+    const re = new RegExp('(?:^|[^\\w.-])(?:localhost|127(?:\\.\\d{1,3}){1,3}|0\\.0\\.0\\.0|\\[::1\\]|\\[::ffff:127\\.[\\d.]+\\]):' + port + '(?!\\d)', 'i');
+    return re.test(String(cmd == null ? '' : cmd)) ? 'the station\'s own control port is not a command\'s to call' : null;
   }
   // "`..`, C:\… and \…": every named form, in the floor's own order
   const FLOOR_FORMS = (function (names) {
@@ -1644,6 +1659,8 @@
         if (!cmd) throw new Error('empty command');
         const refusal = sandboxRefusal(environment, aid);
         if (refusal) throw refusal;
+        const stationDeny = reachesStation(cmd, typeof deps.stationPort === 'function' ? deps.stationPort() : deps.stationPort);
+        if (stationDeny) throw new Error('refused: ' + stationDeny);
         const deny = remoteOwner ? null : escapesWorkspace(cmd);
         /* FILES BEFORE THE SHELL (2026-10-25): "use paths inside your workspace" was the whole answer to `type C:\proj\notes.md`,
            so a model holding the file tools told the Commander the file was inaccessible. A path refusal names the route that
@@ -2011,10 +2028,10 @@
 
     return {
       execTool: execTool, bgStatusTool: bgStatusTool, bgReadTool: bgReadTool, bgWriteTool: bgWriteTool, bgKillTool: bgKillTool, bgWaitTool: bgWaitTool,
-      _internals: { escapesWorkspace: escapesWorkspace, opensVisibleWindow: opensVisibleWindow, inputIsolationRisk: inputIsolationRisk, commandSafetyRisk: commandSafetyRisk, workspaceCapturesInput: workspaceCapturesInput, projectScanRoot: projectScanRoot, breaksMachineState: breaksMachineState, exposesNetwork: exposesNetwork, killTree: killTree, safeAgentId: safeAgentId, normalizeWinCwd: normalizeWinCwd, resolveShellCwd: resolveShellCwd, unrestrictedHost: unrestrictedHost },
+      _internals: { escapesWorkspace: escapesWorkspace, reachesStation: reachesStation, opensVisibleWindow: opensVisibleWindow, inputIsolationRisk: inputIsolationRisk, commandSafetyRisk: commandSafetyRisk, workspaceCapturesInput: workspaceCapturesInput, projectScanRoot: projectScanRoot, breaksMachineState: breaksMachineState, exposesNetwork: exposesNetwork, killTree: killTree, safeAgentId: safeAgentId, normalizeWinCwd: normalizeWinCwd, resolveShellCwd: resolveShellCwd, unrestrictedHost: unrestrictedHost },
       register: function (reg) { reg.register(execTool); reg.register(bgStatusTool); reg.register(bgReadTool); reg.register(bgWriteTool); reg.register(bgKillTool); reg.register(bgWaitTool); return reg; }
     };
   }
 
-  return { makeShellTool: makeShellTool, runCommand: runCommand, escapesWorkspace: escapesWorkspace, FLOOR_RULES: FLOOR_RULES, FLOOR_FORMS: FLOOR_FORMS, opensVisibleWindow: opensVisibleWindow, inputIsolationRisk: inputIsolationRisk, commandSafetyRisk: commandSafetyRisk, workspaceCapturesInput: workspaceCapturesInput, projectScanRoot: projectScanRoot, breaksMachineState: breaksMachineState, exposesNetwork: exposesNetwork, safeAgentId: safeAgentId, buildMarkedCmd: buildMarkedCmd, parseMarker: parseMarker, withinJail: withinJail, normalizeWinCwd: normalizeWinCwd, resolveShellCwd: resolveShellCwd, runShellCwd: runShellCwd, unrestrictedHost: unrestrictedHost, sandboxRefusal: sandboxRefusal, commandEnvOf: commandEnvOf };
+  return { makeShellTool: makeShellTool, runCommand: runCommand, escapesWorkspace: escapesWorkspace, reachesStation: reachesStation, FLOOR_RULES: FLOOR_RULES, FLOOR_FORMS: FLOOR_FORMS, opensVisibleWindow: opensVisibleWindow, inputIsolationRisk: inputIsolationRisk, commandSafetyRisk: commandSafetyRisk, workspaceCapturesInput: workspaceCapturesInput, projectScanRoot: projectScanRoot, breaksMachineState: breaksMachineState, exposesNetwork: exposesNetwork, safeAgentId: safeAgentId, buildMarkedCmd: buildMarkedCmd, parseMarker: parseMarker, withinJail: withinJail, normalizeWinCwd: normalizeWinCwd, resolveShellCwd: resolveShellCwd, runShellCwd: runShellCwd, unrestrictedHost: unrestrictedHost, sandboxRefusal: sandboxRefusal, commandEnvOf: commandEnvOf };
 });

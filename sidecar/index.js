@@ -632,7 +632,32 @@ const SHARED = path.resolve(__dirname, '..', 'shared');
 // The served page carries the master token, and loopback TCP has no per-user ACL: only a process running as THIS
 // OS user may receive it (another Windows account, a sandbox account or another login on a shared box never does).
 // See peerowner.js; STARNET_TRUST_LOCAL_PEERS=1 is the owner's escape hatch where the lookup cannot work.
+// A process the station itself started (an agent's shell command, a plugin, the station browser) never receives it
+// either: the peer's lineage is read from one process-table snapshot (win32: the CIM pass proctree.js already owns,
+// bounded well inside the CLI's 8 s page read; darwin: ps; linux: /proc, via readdir/readlink below).
+const peerProcessTable = (() => {
+  let win = null;
+  return async () => {
+    if (process.platform === 'win32') {
+      if (!win) win = require('./proctree.js').makeWin32ProcessTable(stationChildProcess.execFile, { timeoutMs: 5000 });
+      return win();
+    }
+    if (process.platform === 'darwin') {
+      const rows = await new Promise((resolve) => {
+        try {
+          stationChildProcess.execFile('/bin/ps', ['-axo', 'pid=,ppid='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) =>
+            resolve(err ? [] : require('./peerowner.js').parsePsTable(stdout)));
+        } catch (_) { resolve([]); }
+      });
+      if (!rows.some(r => r.pid === process.pid)) throw new Error('process table has no row for this process');
+      return rows;
+    }
+    throw new Error('no process table on this platform');
+  };
+})();
 const peerOwnerCheck = require('./peerowner.js').makePeerOwnerCheck({
+  processTable: (process.platform === 'win32' || process.platform === 'darwin') ? peerProcessTable : null,
+  readdir: (p) => fsp.readdir(p), readlink: (p) => fsp.readlink(p),
   platform: process.platform, selfPid: process.pid,
   uid: (typeof process.getuid === 'function') ? process.getuid() : null,
   winUser: (() => { try { return (process.env.USERDOMAIN ? process.env.USERDOMAIN + '\\' : '') + os.userInfo().username; } catch (_) { return ''; } })(),
@@ -4758,6 +4783,10 @@ const FULL_ACCESS = /^(1|true|yes|on)$/i.test(String(ENV('FULL_ACCESS') || '').t
    Injection-safety is preserved by SOURCING, not freezing: the flag lives in a persisted, token-gated
    store flipped only by the /api/permissions/bypass route — a human clicking settings. The model has no
    tool that reaches it, so runtime-flippable here does not reopen what freezing FULL_ACCESS closed.
+   THAT SENTENCE NEEDS THREE THINGS TO STAY TRUE, because shell.exec is a tool and the route is one loopback call
+   away: the page token is never served to a process the station started (peerowner.js 'station-child'), the shell
+   refuses a command that names the station's own port (shell.js reachesStation), and this file is on the shell
+   floor's protected list (shell.js FLOOR_RULES) — it is read at boot, so a write to it is the same switch.
    Persist-before-commit: a torn write leaves the previous state standing (never a phantom bypass). */
 const BYPASS_FILE = path.join(WORKSPACES, 'permissions.bypass.json');
 function loadMasterBypass() {
@@ -6298,7 +6327,7 @@ const terminalSessions = makeTerminalSessions({
   onExit: (s) => { try { console.log('[terminal] ' + s.agentId + '/' + s.name + ' ' + s.state + (s.exitCode == null ? '' : ' exit=' + s.exitCode)); } catch (_) {} }
 });
 if (terminalPtyLoadError && require.main === module) console.warn('[terminal] PTY runtime unavailable: ' + terminalPtyLoadError);
-const cronScriptTool = makeShellTool({ spawn: childSpawn, fs: fs, pathMod: path, root: WORKSPACES, environment: executionEnvironment, redact: redact, clock: { now: () => Date.now() }, bg: shellBg }).execTool;
+const cronScriptTool = makeShellTool({ spawn: childSpawn, fs: fs, pathMod: path, root: WORKSPACES, stationPort: PORT, environment: executionEnvironment, redact: redact, clock: { now: () => Date.now() }, bg: shellBg }).execTool;
 
 function cronStringList(v, max, pattern) {
   if (!Array.isArray(v)) return [];
@@ -23507,7 +23536,7 @@ async function runOnceCore(o) {
   makeSpotifyTools({ store: spotifyStore }).register(registry);
   // shell.exec (the workbench capability): registered every run, but only EXPOSED + dispatchable when a 'workbench'
   // object is in the agent's room (resolveTools gates it) — no object, no shell. redact() scrubs stdout of secrets.
-  makeShellTool({ spawn: childSpawn, fs: fs, pathMod: path, root: WORKSPACES, environment: executionEnvironment, redact: redact, clock: { now: () => Date.now() }, bg: shellBg }).register(registry);
+  makeShellTool({ spawn: childSpawn, fs: fs, pathMod: path, root: WORKSPACES, stationPort: PORT, environment: executionEnvironment, redact: redact, clock: { now: () => Date.now() }, bg: shellBg }).register(registry);
   makeTerminalTools({
     manager: terminalSessions, environment: executionEnvironment, fs: fs, pathMod: path, root: WORKSPACES,
     // a cwd argument inside the run's project root is honoured only while that root is still approved (live check)
@@ -31939,6 +31968,11 @@ function noteTokenWithheld(peer) {
   const k = String(peer.reason) + ':' + String(peer.pid || '');
   if (tokenWithheldSeen.has(k) || tokenWithheldSeen.size > 64) return;
   tokenWithheldSeen.add(k);
+  if (peer.reason === 'station-child') {
+    console.error('  · withheld the station token from a process this station started (pid ' + (peer.pid || '?') +
+      ') — a command an agent runs never receives the owner\'s key.');
+    return;
+  }
   console.error('  · withheld the station token from a local connection (' + peer.reason + (peer.pid ? ', pid ' + peer.pid : '') +
     ') — only a process of this OS user receives it. Set STARNET_TRUST_LOCAL_PEERS=1 only if your own browser is being refused.');
 }

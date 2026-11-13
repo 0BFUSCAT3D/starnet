@@ -389,6 +389,8 @@ const Harness = (() => {
   function tokenWithheldNotice(reason) {
     const r = String(reason || '');
     if (!r) return '';
+    // a page opened by a program the station itself started (an agent's command or browser) is never the owner's
+    if (r === 'station-child') return 'This page was opened by a program StarNet itself started, so it won’t take commands from it. Open StarNet from the desktop app, or open this address in your own browser.';
     const why = r === 'lookup-failed' ? 'the ownership check timed out or failed'
       : r === 'peer-not-found' ? 'the connection could not be traced'
       : r === 'other-user' ? 'the connection belongs to another account'
