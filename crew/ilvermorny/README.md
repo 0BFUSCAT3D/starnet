@@ -9,7 +9,6 @@ StarNet workspace. Each paperclip agent became a StarNet roster entry
 | File | Contents |
 | --- | --- |
 | `agent.roster.json` | All 73 agents: `agentId`, `name`, `system` (persona), `model`, `provider`, `role` (`Department — Title`), `approvalMode`. |
-| `agent.save.json` | Boots the station resuming **Dumbledore** (CEO) as the active agent. |
 | `org-chart.json` | Flat reference: each agent's `department`, `title`, `reportsTo`, source `status`. |
 | `_commander.dossier.json` | Owner/commander dossier (station default). |
 
@@ -24,7 +23,15 @@ STARNET_WORKSPACES="$PWD/crew/ilvermorny" node sidecar/index.js
 ```
 
 Open the printed URL, add an OpenRouter key (or pick a provider), and the station
-resumes with the full crew. Verified: a booted sidecar reports `roster [73]`.
+resumes **Dumbledore** (the overseer, derived from the roster) with all 73 agents in
+the crew. Verified: a booted sidecar reports `roster [73]`, and the count survives the
+frontend's boot reconcile.
+
+> **No `agent.save.json` on purpose.** A crew-less save file (`doc.agents: []`,
+> e.g. one derived from the dev fixture) wins the boot reconcile and silently clamps
+> the 73-agent roster down to just the active agent. Omitting it lets the station build
+> its station-doc from the roster and keep all 73. Do not add one unless its
+> `doc.agents` lists the full crew.
 
 ## Known limits of this port (by design)
 

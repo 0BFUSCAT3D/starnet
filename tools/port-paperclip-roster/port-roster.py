@@ -95,16 +95,11 @@ json.dump({"version": 1, "agents": agents}, open(os.path.join(OUT, "agent.roster
 json.dump(sorted(org, key=lambda x: (rank.get(x["department"], 99), x["name"])),
           open(os.path.join(OUT, "org-chart.json"), "w"), indent=2)
 
-# bootable active agent: patch the fixture's known-good save.json to the CEO
+# NOTE: intentionally NO agent.save.json. A crew-less save (doc.agents: []) wins the
+# boot reconcile and clamps the 73-agent roster down to just the active agent. Omitting
+# it lets the station build its station-doc from the roster and resume the overseer,
+# keeping all 73.
 ceo = by_id[CEO_ID]
-ceo_entry = next(x for x in agents if x["agentId"] == slug(ceo["name"]))
-save = json.load(open(os.path.join(FIXTURE, "agent.save.json")))
-ag = save.get("doc", {}).get("agent", {})
-ag["id"] = slug(ceo["name"]); ag["name"] = ceo["name"]; ag["purpose"] = ceo_entry["role"]
-if isinstance(ag.get("docs"), dict):
-    ag["docs"]["identity"] = ceo_entry["system"][:4000]
-save["agentId"] = slug(ceo["name"])
-json.dump(save, open(os.path.join(OUT, "agent.save.json"), "w"), indent=2)
 # commander dossier: keep the fixture's as-is
 import shutil
 cd = os.path.join(FIXTURE, "_commander.dossier.json")
