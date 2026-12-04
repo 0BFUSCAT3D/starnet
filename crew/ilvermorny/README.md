@@ -35,8 +35,12 @@ resumes with the full crew. Verified: a booted sidecar reports `roster [73]`.
 - **Personas only — not the paperclip runtime.** The paperclip "heartbeat" /
   `curl $PAPERCLIP_API/...` REST contract and the `LIVE ORG` routing block were
   stripped. These agents run on StarNet's own tools and consent ladder.
-- **No skills/loadouts yet.** Skills port separately (paperclip and StarNet both use
-  the Open Agent Skills `SKILL.md` format); `skills: []` here.
+- **Craft skills ported to the catalog, not yet pinned per agent.** Four of your
+  installed paperclip skills — `impeccable`, `design-taste-frontend`,
+  `design-governance`, `vercel-agent-skills` — were converted into StarNet catalog
+  skills under `sidecar/skills/library/` (station-wide, grouped Design/Engineering).
+  The per-agent `skills: []` field (the runtime `skills.jsonl` store) is still empty;
+  pinning specific skills onto specific agents is a separate step.
 - **Rooms & hallways are drawn in-app.** Department + reporting line live in each
   agent's `role`/`system` and in `org-chart.json`; StarNet's room layout (room =
   capability-scoped team, hallway = handoff lane) is placed in the station UI.
