@@ -35,12 +35,20 @@ resumes with the full crew. Verified: a booted sidecar reports `roster [73]`.
 - **Personas only — not the paperclip runtime.** The paperclip "heartbeat" /
   `curl $PAPERCLIP_API/...` REST contract and the `LIVE ORG` routing block were
   stripped. These agents run on StarNet's own tools and consent ladder.
-- **Craft skills ported to the catalog, not yet pinned per agent.** Four of your
-  installed paperclip skills — `impeccable`, `design-taste-frontend`,
-  `design-governance`, `vercel-agent-skills` — were converted into StarNet catalog
-  skills under `sidecar/skills/library/` (station-wide, grouped Design/Engineering).
-  The per-agent `skills: []` field (the runtime `skills.jsonl` store) is still empty;
-  pinning specific skills onto specific agents is a separate step.
+- **Craft skills ported and pinned.** Four of your installed paperclip skills —
+  `impeccable`, `design-taste-frontend`, `design-governance`, `vercel-agent-skills` —
+  were converted two ways:
+  - **Catalog recipes** under `sidecar/skills/library/*.md` (station-wide, grouped
+    Design/Engineering) — verified: a booted sidecar lists 78 catalog skills (was 74).
+  - **Pinned loadouts** via `skills.jsonl` (4 **station-scoped** owned skills, loaded
+    `active` / guard `allow`, so readable by every agent without approval) referenced
+    in each agent's `roster.skills[]`. Pinned to the 46 Engineering / Product & Design
+    / QPS agents by role (Impeccable→40, Design Taste→28, Vercel→16, Design
+    Governance→12); Growth/Research/Ops/Exec left unpinned.
+
+  Note: station-scoped skills are accessible to all agents at runtime but show under
+  the **station**, not duplicated in each agent's owned-skills tab. Per-agent owned
+  copies (one record per agent) are the alternative if you want them listed per agent.
 - **Rooms & hallways are drawn in-app.** Department + reporting line live in each
   agent's `role`/`system` and in `org-chart.json`; StarNet's room layout (room =
   capability-scoped team, hallway = handoff lane) is placed in the station UI.
