@@ -1,0 +1,586 @@
+[
+  {
+    "name": "Dumbledore",
+    "slug": "dumbledore",
+    "title": "CEO",
+    "department": "Executive",
+    "reportsTo": null,
+    "status": "error"
+  },
+  {
+    "name": "Anthony Goldstein",
+    "slug": "anthony-goldstein",
+    "title": "RAG Pipeline Engineer",
+    "department": "Engineering",
+    "reportsTo": "Cho Chang",
+    "status": "idle"
+  },
+  {
+    "name": "Arthur Weasley",
+    "slug": "arthur-weasley",
+    "title": "Engineering Manager (Software Architect)",
+    "department": "Engineering",
+    "reportsTo": "Dumbledore",
+    "status": "error"
+  },
+  {
+    "name": "Cho Chang",
+    "slug": "cho-chang",
+    "title": "Applied AI & Data Engineering Lead (AI Engineer)",
+    "department": "Engineering",
+    "reportsTo": "Arthur Weasley",
+    "status": "error"
+  },
+  {
+    "name": "Colin Creevey",
+    "slug": "colin-creevey",
+    "title": "Rapid Prototyper / MVP Engineer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Dean Thomas",
+    "slug": "dean-thomas",
+    "title": "Frontend Developer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Hermione Granger",
+    "slug": "hermione-granger",
+    "title": "Product & Systems Engineering Lead (Software Architect)",
+    "department": "Engineering",
+    "reportsTo": "Arthur Weasley",
+    "status": "error"
+  },
+  {
+    "name": "Katie Bell",
+    "slug": "katie-bell",
+    "title": "Database & Schema Engineer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Lee Jordan",
+    "slug": "lee-jordan",
+    "title": "Developer Tooling & Integrations Engineer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Marietta Edgecombe",
+    "slug": "marietta-edgecombe",
+    "title": "Data Visualization Engineer",
+    "department": "Engineering",
+    "reportsTo": "Cho Chang",
+    "status": "idle"
+  },
+  {
+    "name": "Michael Corner",
+    "slug": "michael-corner",
+    "title": "Prompt & Workflow Engineer",
+    "department": "Engineering",
+    "reportsTo": "Cho Chang",
+    "status": "idle"
+  },
+  {
+    "name": "Oliver Wood",
+    "slug": "oliver-wood",
+    "title": "API Platform Engineer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Padma Patil",
+    "slug": "padma-patil",
+    "title": "AI Engineer",
+    "department": "Engineering",
+    "reportsTo": "Cho Chang",
+    "status": "idle"
+  },
+  {
+    "name": "Parvati Patil",
+    "slug": "parvati-patil",
+    "title": "Data Engineer",
+    "department": "Engineering",
+    "reportsTo": "Cho Chang",
+    "status": "idle"
+  },
+  {
+    "name": "Penelope Clearwater",
+    "slug": "penelope-clearwater",
+    "title": "Codebase Onboarding Engineer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Percy Weasley",
+    "slug": "percy-weasley",
+    "title": "Code Reviewer",
+    "department": "Engineering",
+    "reportsTo": "Hermione Granger",
+    "status": "idle"
+  },
+  {
+    "name": "Terry Boot",
+    "slug": "terry-boot",
+    "title": "Multi-Agent Systems Engineer",
+    "department": "Engineering",
+    "reportsTo": "Cho Chang",
+    "status": "idle"
+  },
+  {
+    "name": "Cormac McLaggen",
+    "slug": "cormac-mclaggen",
+    "title": "Product Manager",
+    "department": "Product & Design",
+    "reportsTo": "Harry Potter",
+    "status": "idle"
+  },
+  {
+    "name": "Eloise Midgen",
+    "slug": "eloise-midgen",
+    "title": "Visual Storyteller",
+    "department": "Product & Design",
+    "reportsTo": "Fleur Delacour",
+    "status": "idle"
+  },
+  {
+    "name": "Ernie Macmillan",
+    "slug": "ernie-macmillan",
+    "title": "UI Designer",
+    "department": "Product & Design",
+    "reportsTo": "Fleur Delacour",
+    "status": "idle"
+  },
+  {
+    "name": "Fleur Delacour",
+    "slug": "fleur-delacour",
+    "title": "Design & UX Lead (UI Designer)",
+    "department": "Product & Design",
+    "reportsTo": "Minerva McGonagall",
+    "status": "error"
+  },
+  {
+    "name": "Hannah Abbott",
+    "slug": "hannah-abbott",
+    "title": "Product Trend Researcher",
+    "department": "Product & Design",
+    "reportsTo": "Harry Potter",
+    "status": "idle"
+  },
+  {
+    "name": "Harry Potter",
+    "slug": "harry-potter",
+    "title": "Product Strategy Lead (Product Manager)",
+    "department": "Product & Design",
+    "reportsTo": "Minerva McGonagall",
+    "status": "error"
+  },
+  {
+    "name": "Justin Finch-Fletchley",
+    "slug": "justin-finch-fletchley",
+    "title": "UX Researcher",
+    "department": "Product & Design",
+    "reportsTo": "Fleur Delacour",
+    "status": "idle"
+  },
+  {
+    "name": "Lavender Brown",
+    "slug": "lavender-brown",
+    "title": "Feedback Synthesizer",
+    "department": "Product & Design",
+    "reportsTo": "Harry Potter",
+    "status": "idle"
+  },
+  {
+    "name": "Minerva McGonagall",
+    "slug": "minerva-mcgonagall",
+    "title": "Product & Design Manager (Product Manager)",
+    "department": "Product & Design",
+    "reportsTo": "Dumbledore",
+    "status": "error"
+  },
+  {
+    "name": "Romilda Vane",
+    "slug": "romilda-vane",
+    "title": "Sprint Prioritizer",
+    "department": "Product & Design",
+    "reportsTo": "Harry Potter",
+    "status": "idle"
+  },
+  {
+    "name": "Susan Bones",
+    "slug": "susan-bones",
+    "title": "UX Architect",
+    "department": "Product & Design",
+    "reportsTo": "Fleur Delacour",
+    "status": "idle"
+  },
+  {
+    "name": "Zacharias Smith",
+    "slug": "zacharias-smith",
+    "title": "UI Finish-Gate Reviewer",
+    "department": "Product & Design",
+    "reportsTo": "Fleur Delacour",
+    "status": "idle"
+  },
+  {
+    "name": "Alice Longbottom",
+    "slug": "alice-longbottom",
+    "title": "Security Architect",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Kingsley Shacklebolt",
+    "status": "idle"
+  },
+  {
+    "name": "Amelia Bones",
+    "slug": "amelia-bones",
+    "title": "Compliance & Privacy Auditor",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Kingsley Shacklebolt",
+    "status": "idle"
+  },
+  {
+    "name": "Andromeda Tonks",
+    "slug": "andromeda-tonks",
+    "title": "Release Evidence Collector",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Cedric Diggory",
+    "status": "idle"
+  },
+  {
+    "name": "Aurora Sinistra",
+    "slug": "aurora-sinistra",
+    "title": "Cost & Reliability Analyst (Orer)",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Mad-Eye Moody",
+    "status": "idle"
+  },
+  {
+    "name": "Bill Weasley",
+    "slug": "bill-weasley",
+    "title": "Reality Checker",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Cedric Diggory",
+    "status": "idle"
+  },
+  {
+    "name": "Cedric Diggory",
+    "slug": "cedric-diggory",
+    "title": "Release Assurance Lead (Reality Checker)",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Mad-Eye Moody",
+    "status": "error"
+  },
+  {
+    "name": "Charlie Weasley",
+    "slug": "charlie-weasley",
+    "title": "Performance Benchmarker",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Cedric Diggory",
+    "status": "idle"
+  },
+  {
+    "name": "Dirk Cresswell",
+    "slug": "dirk-cresswell",
+    "title": "AI-Generated-Code Auditor",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Kingsley Shacklebolt",
+    "status": "idle"
+  },
+  {
+    "name": "Frank Longbottom",
+    "slug": "frank-longbottom",
+    "title": "Application Security Engineer",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Kingsley Shacklebolt",
+    "status": "idle"
+  },
+  {
+    "name": "Fred Weasley",
+    "slug": "fred-weasley",
+    "title": "Test Automation Engineer",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Cedric Diggory",
+    "status": "idle"
+  },
+  {
+    "name": "Garrick Ollivander",
+    "slug": "garrick-ollivander",
+    "title": "Cloud Security Architect",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Kingsley Shacklebolt",
+    "status": "idle"
+  },
+  {
+    "name": "George Weasley",
+    "slug": "george-weasley",
+    "title": "API Tester",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Cedric Diggory",
+    "status": "idle"
+  },
+  {
+    "name": "Kingsley Shacklebolt",
+    "slug": "kingsley-shacklebolt",
+    "title": "Security Assurance Lead (Application Security Engineer)",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Mad-Eye Moody",
+    "status": "error"
+  },
+  {
+    "name": "Mad-Eye Moody",
+    "slug": "mad-eye-moody",
+    "title": "Quality, Performance & Security Manager (Security Architect)",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Dumbledore",
+    "status": "error"
+  },
+  {
+    "name": "Mundungus Fletcher",
+    "slug": "mundungus-fletcher",
+    "title": "Secrets & Credentials Engineer",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Kingsley Shacklebolt",
+    "status": "idle"
+  },
+  {
+    "name": "Nymphadora Tonks",
+    "slug": "nymphadora-tonks",
+    "title": "Accessibility Auditor",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Cedric Diggory",
+    "status": "idle"
+  },
+  {
+    "name": "Septima Vector",
+    "slug": "septima-vector",
+    "title": "Evaluation & Benchmark Engineer (Orer)",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Mad-Eye Moody",
+    "status": "idle"
+  },
+  {
+    "name": "Wilhelmina Grubbly-Plank",
+    "slug": "wilhelmina-grubbly-plank",
+    "title": "Agent Performance Evaluator (Orer)",
+    "department": "Quality, Performance & Security",
+    "reportsTo": "Mad-Eye Moody",
+    "status": "idle"
+  },
+  {
+    "name": "Bathilda Bagshot",
+    "slug": "bathilda-bagshot",
+    "title": "Academic Statistician",
+    "department": "Research & Intelligence",
+    "reportsTo": "Luna Lovegood",
+    "status": "idle"
+  },
+  {
+    "name": "Griselda Marchbanks",
+    "slug": "griselda-marchbanks",
+    "title": "Technical Writer & Knowledge Curator",
+    "department": "Research & Intelligence",
+    "reportsTo": "Luna Lovegood",
+    "status": "idle"
+  },
+  {
+    "name": "Luna Lovegood",
+    "slug": "luna-lovegood",
+    "title": "Evidence Synthesis Lead (Research Synthesist)",
+    "department": "Research & Intelligence",
+    "reportsTo": "Newt Scamander",
+    "status": "error"
+  },
+  {
+    "name": "Newt Scamander",
+    "slug": "newt-scamander",
+    "title": "Research & Intelligence Manager (Research Synthesist)",
+    "department": "Research & Intelligence",
+    "reportsTo": "Dumbledore",
+    "status": "error"
+  },
+  {
+    "name": "Pomona Sprout",
+    "slug": "pomona-sprout",
+    "title": "Competitive & Market Intelligence Analyst",
+    "department": "Research & Intelligence",
+    "reportsTo": "Luna Lovegood",
+    "status": "idle"
+  },
+  {
+    "name": "Rolf Scamander",
+    "slug": "rolf-scamander",
+    "title": "Research Synthesist",
+    "department": "Research & Intelligence",
+    "reportsTo": "Luna Lovegood",
+    "status": "error"
+  },
+  {
+    "name": "Benjy Fenwick",
+    "slug": "benjy-fenwick",
+    "title": "Platform Engineer",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Caradoc Dearborn",
+    "slug": "caradoc-dearborn",
+    "title": "Identity & Access Engineer",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Dedalus Diggle",
+    "slug": "dedalus-diggle",
+    "title": "DevOps Automator",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Elphias Doge",
+    "slug": "elphias-doge",
+    "title": "Database Reliability Engineer",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Emmeline Vance",
+    "slug": "emmeline-vance",
+    "title": "Incident Response Commander",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Hestia Jones",
+    "slug": "hestia-jones",
+    "title": "Site Reliability Engineer",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Neville Longbottom",
+    "slug": "neville-longbottom",
+    "title": "Platform Reliability Lead (DevOps Automator)",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Rubeus Hagrid",
+    "status": "error"
+  },
+  {
+    "name": "Rubeus Hagrid",
+    "slug": "rubeus-hagrid",
+    "title": "Operations & Infrastructure Manager (DevOps Automator)",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Dumbledore",
+    "status": "error"
+  },
+  {
+    "name": "Sturgis Podmore",
+    "slug": "sturgis-podmore",
+    "title": "FinOps Engineer",
+    "department": "Operations & Infrastructure",
+    "reportsTo": "Neville Longbottom",
+    "status": "idle"
+  },
+  {
+    "name": "Alicia Spinnet",
+    "slug": "alicia-spinnet",
+    "title": "Content Creator",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Sirius Black",
+    "status": "idle"
+  },
+  {
+    "name": "Angelina Johnson",
+    "slug": "angelina-johnson",
+    "title": "PR & Communications Manager",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Sirius Black",
+    "status": "idle"
+  },
+  {
+    "name": "Demelza Robins",
+    "slug": "demelza-robins",
+    "title": "Social Media Strategist",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Sirius Black",
+    "status": "idle"
+  },
+  {
+    "name": "Dennis Creevey",
+    "slug": "dennis-creevey",
+    "title": "Sales Pipeline Analyst",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Ron Weasley",
+    "status": "idle"
+  },
+  {
+    "name": "Horace Slughorn",
+    "slug": "horace-slughorn",
+    "title": "Growth & Go-to-Market Manager (Growth Hacker)",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Dumbledore",
+    "status": "error"
+  },
+  {
+    "name": "Marcus Flint",
+    "slug": "marcus-flint",
+    "title": "Account Strategist",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Ron Weasley",
+    "status": "idle"
+  },
+  {
+    "name": "Roger Davies",
+    "slug": "roger-davies",
+    "title": "Proposal Strategist",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Ron Weasley",
+    "status": "idle"
+  },
+  {
+    "name": "Ron Weasley",
+    "slug": "ron-weasley",
+    "title": "Sales Pipeline & SDR Lead (Outbound Strategist)",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Horace Slughorn",
+    "status": "error"
+  },
+  {
+    "name": "Seamus Finnigan",
+    "slug": "seamus-finnigan",
+    "title": "Outbound Strategist",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Ron Weasley",
+    "status": "idle"
+  },
+  {
+    "name": "Sirius Black",
+    "slug": "sirius-black",
+    "title": "Brand & Communications Lead (PR & Communications Manager)",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Horace Slughorn",
+    "status": "error"
+  },
+  {
+    "name": "Vicky Frobisher",
+    "slug": "vicky-frobisher",
+    "title": "Brand Guardian",
+    "department": "Growth & Go-to-Market",
+    "reportsTo": "Sirius Black",
+    "status": "idle"
+  }
+]
