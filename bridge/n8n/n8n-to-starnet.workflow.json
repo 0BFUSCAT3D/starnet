@@ -1,0 +1,51 @@
+{
+  "name": "n8n → StarNet: run an agent",
+  "meta": {
+    "description": "Webhook → HTTP Request that starts a StarNet agent run via POST /api/run. Core nodes only (stable types). Set STARNET_API_TOKEN as an n8n environment variable; StarNet must be reachable on loopback (same host or a loopback tunnel). POST {\"agentId\":\"...\",\"task\":\"...\"} to the webhook."
+  },
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "starnet-run",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [260, 300],
+      "webhookId": "starnet-run"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8787/api/run",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "x-starnet-token", "value": "={{ $env.STARNET_API_TOKEN }}" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ agentId: ($json.body && $json.body.agentId) || 'dumbledore', rosterSystem: true, isTask: true, messages: [ { role: 'user', content: ($json.body && $json.body.task) || 'No task provided.' } ] }) }}",
+        "options": { "response": { "response": { "neverError": true } } }
+      },
+      "id": "22222222-2222-4222-8222-222222222222",
+      "name": "StarNet /api/run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 300]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "StarNet /api/run", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {},
+  "pinData": {}
+}
