@@ -1,0 +1,14 @@
+{
+  "_comment": "Point any MCP client (incl. n8n's MCP Client Tool node, or Claude Desktop) at StarNet's stdio MCP bridge. It proxies over loopback to the RUNNING StarNet sidecar on STARNET_PORT and authenticates with STARNET_TOKEN (set it to the same value as the sidecar's STARNET_API_TOKEN). Run the client from the StarNet repo root so `npm run mcp:serve` resolves, or use an absolute `cwd`.",
+  "mcpServers": {
+    "starnet": {
+      "command": "npm",
+      "args": ["run", "-s", "mcp:serve"],
+      "cwd": "/absolute/path/to/starnet",
+      "env": {
+        "STARNET_PORT": "8787",
+        "STARNET_TOKEN": "<same value as the sidecar's STARNET_API_TOKEN>"
+      }
+    }
+  }
+}
