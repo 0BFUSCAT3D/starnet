@@ -27,6 +27,9 @@
    until the next turn, the reader's own scroll, or the next row — never a growing blank strip. (The 11-15 "tail floor" held
    EVERY shrink as a blank strip under the last line; it opened up to 276 px of empty COMMS and was reverted 11-22.)
 
+   A LIVE ROW THAT RESHAPES (reshape): a row redrawn in place on its own clock (the crew's DELEGATED card) lands at once, the
+   first row on screen held still, and any part of a shrink that would clamp the view is held room at the transcript's foot.
+
    Pure core (node test: test/steady-view.test.js): where(region, view), heldTop(...). DOM glue: create(log, opts). */
 'use strict';
 const SteadyView = (() => {
@@ -252,6 +255,39 @@ const SteadyView = (() => {
     }
     function heldPx() { return holds.reduce((s, h) => s + h.px, 0); }
 
+    /* A ROW THAT CHANGES SHAPE AND CANNOT WAIT (the Commander, 2026-12-05: "whenever I try to scroll down to see the bottom of
+       your message, it automatically scrolls up periodically"). A live row redrawn in place (the crew's DELEGATED card: every
+       worker step rewrites its line, and a long step wraps to two lines and back) grows and shrinks on its own clock. Under a
+       reader at the bottom each shrink clamped the view up; above a reader each change slid what they read (WebKit has no
+       scroll anchoring). `apply` runs now; the first row on screen is held where it was; and the part of a shrink the room
+       under the view cannot take is held on the transcript's last row (HELD ROOM: absorbed by the next rows, given up when the
+       run compacts or the next turn starts), so the bottom reader stays at the bottom and nothing they see moves.
+       Returns the px held. */
+    function reshape(node, apply) {
+      const tail = lastRow();
+      if (!log.clientHeight || !ours(node) || !drawn(node) || !tail) { try { apply(); } catch (_) {} return 0; }
+      // layout reads BEFORE anything changes
+      const a = anchorRow(), aTop = a ? a.getBoundingClientRect().top : 0;
+      const own = ownRoom(node), below = Math.max(0, log.scrollHeight - log.scrollTop - log.clientHeight);
+      const ht = holdOf(tail), had = ht.px, css = marginOf(tail) - had;   // the tail's own CSS margin, read while nothing is shorter
+      // every hold here is ONE write of the margin it ends on: paint() passes through the bare CSS margin, and reading a margin
+      // back resolves its used value (a layout): under a bottom reader that read clamped the view for an instant
+      const set = px => { ht.px = px; ht.node.style.marginBottom = px > 0.5 ? (css + px) + 'px' : ht.base; };
+      set(had + own);   // provisional (the clamp rule): the row can give back at most its own room
+      try { apply(); } catch (_) { /* a redraw that throws still gets its room settled below */ }
+      const now = ours(node) && drawn(node) ? ownRoom(node) : 0;   // a layout read, safe: the provisional is in place
+      const d = now - own;
+      // it shrank: hold only what the room under the view cannot take. It grew: it takes held room first, so the transcript
+      // keeps its height (alternating steps never pile up a blank strip)
+      set(d < 0 ? had + Math.max(0, -d - below) : Math.max(0, had - d));
+      prune(); remeasure();
+      if (a && a.isConnected) {
+        const after = a.getBoundingClientRect().top;
+        if (Math.abs(after - aTop) > 0.5) log.scrollTop = heldTop(log.scrollTop, aTop, after, scale());
+      }
+      return ht.px;
+    }
+
     /** the next turn starts: land everything now, in order (the caller follows the new turn's rows right after, in the
         same task), and give back every held room. Returns how many changes landed. */
     function flush() {
@@ -263,7 +299,7 @@ const SteadyView = (() => {
     /** the transcript is drawn again: forget what waited and what was held (its rows are gone; history draws them compact). */
     function drop() { const n = queue.length; queue.length = 0; holds.length = 0; booked = null; return n; }
     function readout() { return { waiting: queue.length, landed, waited, held: Math.round(heldPx() * 10) / 10, booked: !!booked }; }
-    return { shrink, check, flush, drop, hold, closing, keep, absorb, absorbSoon, release, room, readout, pending: () => queue.length };
+    return { shrink, check, flush, drop, hold, closing, keep, reshape, absorb, absorbSoon, release, room, readout, pending: () => queue.length };
   }
 
   return { where, heldTop, create, EDGE };
