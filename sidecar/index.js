@@ -150,6 +150,7 @@ const { makeSkillsIo } = require('./skills-io.js');                // skills.jso
 const { makeCredPool } = require('./credpool.js');
 const { resolveTools } = require('./capability/resolve.js');
 const { CAP_REGISTRY } = require('./capability/registry.js');
+const CrewDelegation = require('./capability/crew-delegation.js');   // CREW-LEVEL DELEGATION limits (team.dispatch from a worker)
 const { toolsetRows, toggleableCaps } = require('./capability/toolsets.js');   // TOOLSETS console: capId families derived from CAP_REGISTRY
 const { makeCapCtx } = require('./capability/capGate.js');
 const ProjectTools = require('./capability/project-tools.js');   // ONE projection of a run's tools: granted / advertised / deferred / withheld, and why
@@ -26681,7 +26682,8 @@ async function runOnceCore(o) {
   const projectionAgent = { id: agentId };
   const projectionOrigin = { surface, floorless: !!o.floorless, ownerTrusted, trigger, cronJobId: o.cronJobId, isTask, station: o.station,
     extraObjects: o.extraObjects, unattendedGrants, enabledToolsets: o.enabledToolsets, groupTools: Array.isArray(o.groupTools) ? o.groupTools : undefined };
-  const projectionRole = { lead: !!o.lead, delegatedBy: o.delegatedBy || '' };
+  // delegation: the host-minted record team.dispatch starts a worker with (crew-delegation.js); never model-supplied
+  const projectionRole = { lead: !!o.lead, delegatedBy: o.delegatedBy || '', delegation: o.delegatedBy ? CrewDelegation.normalize(o.delegation) : null };
   const projectionFacts = {
     registry, authority: userControlAuthority, connectorIds: connectors.ids(), disabledCaps: disabledCapsSet(), unrestrictedHost: unrestrictedHostNow(), fullPower: fullPowerNow() && !remoteMachineNow(),
     realDesktopAuthority, executionProfile, widgetScope, internalBriefTools, deferralOff,
@@ -26867,6 +26869,8 @@ async function runOnceCore(o) {
   const ownerDirective = TrustedLearning.eligible(Object.assign({}, learningOrigin,
     { source: o.ownerDirective === true ? 'interactive-owner' : (o.channelSender === true && o.channelSenderOwner === true ? 'channel-owner' : '') }));
   const commanderWords = trustedLearningInput ? trustedLearningInput.content : '';
+  // CREW-LEVEL DELEGATION: this run's own spend so far, as its loop last reported it at a budget check (runBudget below)
+  let delegationSpentUsd = 0;
   const capCtx = makeCapCtx(resolved, Object.assign({
     emit, consent, summon, timeoutMs: CAPS.toolTimeoutMs, runId, streamId, signal: signal, ownerTrusted, commanderWords,
     // Host-minted routine identity for routine.notepad. Interactive/model-authored runs cannot name another
@@ -26882,6 +26886,13 @@ async function runOnceCore(o) {
     userControl: userControlAuthority,
     // Host-minted: the worker runs team.spawn / dispatch / resume start join THIS run's spend pool (bug d3a76db3)
     spendPool,
+    /* Host-minted CREW-LEVEL DELEGATION facts (crew-delegation.js), read by team.dispatch: this run's depth below the
+       Commander's lead run, the agents already in its chain (cycle refusal), and its own cap and spend so far (a nested
+       worker's cap is carved from what is left). Never from tool arguments. */
+    delegation: Object.assign(CrewDelegation.contextOf({ delegation: o.delegation, delegatedBy: o.delegatedBy }), {
+      capUsd: () => runCapUsd,
+      spentUsd: () => delegationSpentUsd
+    }),
     // Delegation carries a live, MCP-only authority bridge alongside the existing consent broker.
     // The worker still applies its own equipment/profile, toolset, taint and consent gates.
     connectorAuthority: {
@@ -27348,8 +27359,8 @@ async function runOnceCore(o) {
   // set. nextCallUsd is the most the call about to go out can cost (loop.js: its prompt plus the most output it can
   // bill — the model's output ceiling or a reported window's room — at catalog prices): the pool reserves it while the
   // call is in flight.
-  const runBudget = { check: (spentThisRun, nextCallUsd) => governor.admit('run', { providerId: activeProviderId, account: cliAccount, agentId, runId, spentUsd: spentThisRun, emit, receiptMeta: runReceiptMeta, attended: spendAttended(),
-    pool: { admit: () => spendPool.admit(runId, spentThisRun, nextCallUsd), withdraw: () => spendPool.withdraw(runId) } }) };
+  const runBudget = { check: (spentThisRun, nextCallUsd) => (delegationSpentUsd = Math.max(delegationSpentUsd, Number(spentThisRun) || 0), governor.admit('run', { providerId: activeProviderId, account: cliAccount, agentId, runId, spentUsd: spentThisRun, emit, receiptMeta: runReceiptMeta, attended: spendAttended(),
+    pool: { admit: () => spendPool.admit(runId, spentThisRun, nextCallUsd), withdraw: () => spendPool.withdraw(runId) } })) };
   // A SIGN-IN THE RUN MOVES TO IS ASKED BEFORE ITS FIRST CALL (release audit 11-28; placed after the lines the parity test lifts).
   // The governor classes a Claude Code call by the account about to make it (account: cliAccount above). The account the run
   // starts on was asked before the loop; one it rotates to at a usage limit may have no answer yet, and no answer is metered, so
@@ -28161,7 +28172,14 @@ async function runOnceCore(o) {
       + 'Preferred crew: ' + JSON.stringify(project.preferredAgents || []) + '. These are preferences, not restrictions; involve other existing station agents as useful without asking for permission just to involve them. '
       + 'Respect direct Commander steering on workers. Use concise task descriptions so the activity feed explains the actual work. Changing projects does not cancel this work.';
   }
-  if (crewless) {
+  if (isTask && o.delegatedBy && !o.lead && resolved.tools.includes('team.dispatch')) {
+    /* CREW-LEVEL DELEGATION (crew-delegation.js): a crew worker holding the narrowed pair is NOT a lead orchestrator. It
+       reads its own note (ownership rule, the enforced limits, the crew it may reach), never the lead's, which offers
+       team.summon, routines and sessions it does not hold. */
+    const crewForNote = [];
+    for (const [aid, ident] of agentRoster) crewForNote.push({ id: aid, name: (ident && ident.name) || aid, role: (ident && ident.role) || '' });
+    teamNote = CrewDelegation.workerNote({ selfId: agentId, delegation: o.delegation, crew: crewForNote, idsOnly: !!grantedRun });
+  } else if (crewless) {
     // ZERO-CREW DIET (see `crewless`): no team to list or coordinate — the recruit line, the pointer to the deferred
     // dispatch kit, the project workspace, and the crew-independent SPAWN / CREW CONFIGURATION (station pointers
     // included) / SESSIONS rules verbatim. The deferred names are also in [HARNESS]'s list.

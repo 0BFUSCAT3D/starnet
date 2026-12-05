@@ -61,8 +61,9 @@ function startMockOpenRouter(dispatchArgs, options) {
         let body = ''; req.on('data', d => { body += d; }); req.on('end', async () => {
           let parsed = {};
           try { parsed = JSON.parse(body); } catch (_) {}
-          // the WORKER is the run whose tools do NOT include team_dispatch (a worker can never re-delegate)
-          const isLead = JSON.stringify(parsed.tools || []).indexOf('team_dispatch') >= 0;
+          // the LEAD is the run holding team_summon: since crew-level delegation (2026-12-05) a Full Access worker may hold
+          // team_dispatch too, but never team_summon (crew-delegation.js CREW_TOOLS)
+          const isLead = JSON.stringify(parsed.tools || []).indexOf('team_summon') >= 0;
           parsed.__lead = isLead;
           parsed.__repair = !isLead && (parsed.messages || []).some(m => m.role === 'user' && String(m.content).includes('[STRUCTURED RESULT REPAIR]'));
           requests.push(parsed);

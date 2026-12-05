@@ -302,6 +302,9 @@ async function runOnceMatrix(root, scenario, opts) {
   const pluginToolsMod = req(root, 'sidecar/plugin-tools.js');
   let projectToolsMod = null;
   try { projectToolsMod = req(root, 'sidecar/capability/project-tools.js'); } catch (_) { projectToolsMod = null; }
+  // CREW-LEVEL DELEGATION (2026-12-05): the projection role reads CrewDelegation.normalize; older trees have no module
+  let crewDelegationMod = null;
+  try { crewDelegationMod = req(root, 'sidecar/capability/crew-delegation.js'); } catch (_) { crewDelegationMod = null; }
   const ctx = {
     o, agentId: AGENT, surface: o.surface === 'interactive' ? 'interactive' : 'autonomous', isTask: !!o.isTask,
     authoritySeal: { held: '' },   // the authority seal holds nothing in the census (fix-sec2 review 4a: a held seal withholds every grant)
@@ -359,7 +362,8 @@ async function runOnceMatrix(root, scenario, opts) {
     followupFactsFor: () => h.followups,
     prefixLaneOn: suffix => h.prefix[suffix] === true,
     lastToolFootprintLog: '',
-    ProjectTools: projectToolsMod
+    ProjectTools: projectToolsMod,
+    CrewDelegation: crewDelegationMod
   };
   if (opts.extend) Object.assign(ctx, opts.extend);
   vm.createContext(ctx);

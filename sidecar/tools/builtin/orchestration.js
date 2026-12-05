@@ -23,14 +23,28 @@
   const api = factory(
     typeof require === 'function' ? require('../../domain-task.js') : (root.SK && root.SK.domainTask),
     typeof require === 'function' ? require('../../result-contract.js') : (root.SK && root.SK.resultContract),
-    typeof require === 'function' ? require('../../run-spend-pool.js') : (root.SK && root.SK.runSpendPool)
+    typeof require === 'function' ? require('../../run-spend-pool.js') : (root.SK && root.SK.runSpendPool),
+    typeof require === 'function' ? require('../../capability/crew-delegation.js') : (root.SK && root.SK.capability && root.SK.capability.crewDelegation)
   );
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else { root.SK = root.SK || {}; root.SK.tools = root.SK.tools || {}; (root.SK.tools.builtin = root.SK.tools.builtin || {}).orchestration = api; }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (domainTask, schemaLib, runSpendPool) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (domainTask, schemaLib, runSpendPool, crewDelegation) {
   'use strict';
 
   const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
+  /* CREW-LEVEL DELEGATION (crew-delegation.js): the host-minted delegation facts on a run's tool ctx (index.js capCtx
+     .delegation). A ctx without them is a top-level run (depth 0). Read live: cap and spend are getters. */
+  const readUsd = v => { try { const n = Number(typeof v === 'function' ? v() : v); return isFinite(n) ? n : 0; } catch (_) { return 0; } };
+  const delegationOf = ctx => {
+    const d = ctx && ctx.delegation;
+    const norm = crewDelegation && d ? crewDelegation.normalize(d) : null;
+    // present but unreadable = fail closed at the depth limit; absent = a top-level run
+    const blocked = !!d && !norm;
+    return {
+      depth: norm ? norm.depth : (blocked ? (crewDelegation ? crewDelegation.MAX_DEPTH : 1) : 0), chain: norm ? norm.chain : [],
+      capUsd: d ? readUsd(d.capUsd) : 0, spentUsd: d ? readUsd(d.spentUsd) : 0
+    };
+  };
   // The background-worker controls a BACKGROUND team.spawn / team.dispatch result reveals: a crewless lead holds them
   // deferred (index.js ZERO-CREW DIET), so the workers it just started must be one call away, not one search away.
   const BACKGROUND_CONTROLS = Object.freeze(['team.subagents', 'team.steer', 'team.interrupt', 'team.resume']);
@@ -1130,6 +1144,12 @@
         const leadId = (ctx && ctx.agentId) || 'agent';
         const crew = roster() || new Map();
         crewNow = crew;
+        // CREW-LEVEL DELEGATION: depth cap, nested fan-out cap and the chain for cycle refusal (crew-delegation.js)
+        const deleg = delegationOf(ctx);
+        const limits = crewDelegation ? crewDelegation.limitsFor(deleg, maxWorkers)
+          : { refuse: deleg.depth >= 1 ? 'delegation unavailable for a delegated run' : '', depth: deleg.depth, chain: deleg.chain, nested: deleg.depth >= 1, fanOut: maxWorkers };
+        if (limits.refuse) return { content: limits.refuse, summary: 'refused' };
+        const fanOut = limits.fanOut;
         // wall-clock time this dispatch's workers spent waiting on the Commander's approval (credited back, bounded)
         let heldTotal = 0;
         const creditHeld = (ms) => { heldTotal = Math.min(APPROVAL_HOLD_MAX_MS, heldTotal + (Number(ms) || 0)); };
@@ -1140,16 +1160,16 @@
         // Commander a confident final answer covering two subtasks that never ran. The overflow now comes BACK as
         // explicit not-dispatched rows (see overflowRows) so the model can see, and re-dispatch, exactly what it lost.
         const asked = Array.isArray(args.workers) ? args.workers : [];
-        const reqs = maxWorkers ? asked.slice(0, maxWorkers) : asked.slice();
-        const overflow = maxWorkers ? asked.slice(maxWorkers) : [];
+        const reqs = fanOut ? asked.slice(0, fanOut) : asked.slice();
+        const overflow = fanOut ? asked.slice(fanOut) : [];
         if (!reqs.length) return { content: 'No workers specified.', summary: 'noop' };
         const overflowRows = () => overflow.map(w => ({
           agentId: String((w && w.agentId) || '(unnamed)'),
           reason: 'not-dispatched',
-          result: 'NOT RUN — one team.dispatch call carries at most ' + maxWorkers + ' workers. This subtask was not started; dispatch it in a follow-up call before you report.',
+          result: 'NOT RUN — one team.dispatch call carries at most ' + fanOut + ' workers' + (limits.nested ? ' from a delegated run' : '') + '. This subtask was not started; dispatch it in a follow-up call before you report.',
           usd: 0
         }));
-        const overflowNote = overflow.length ? ' — ' + overflow.length + ' NOT dispatched (max ' + maxWorkers + ' per call; dispatch the rest in a follow-up call)' : '';
+        const overflowNote = overflow.length ? ' — ' + overflow.length + ' NOT dispatched (max ' + fanOut + ' per call; dispatch the rest in a follow-up call)' : '';
 
         // forward lifecycle/cost from children onto the lead's bus, and their tool steps as crew.tool_step (see makeChildEmit; never tokens)
         const childEmit = makeChildEmit(ctx);
@@ -1159,7 +1179,8 @@
           const aid = resolveWorkerId(w && w.agentId, crew, leadId);
           const session = String((w && w.session) || '').trim().slice(0, 80);
           if (!ID_RE.test(aid)) return { agentId: aid, error: 'invalid agentId' };
-          if (aid === leadId) return { agentId: aid, error: 'cannot delegate to yourself' };
+          const cycle = crewDelegation ? crewDelegation.cycleError(aid, leadId, limits.chain) : (aid === leadId ? 'cannot delegate to yourself' : '');
+          if (cycle) return { agentId: aid, error: cycle };
           if (!crew.has(aid)) return { agentId: aid, error: 'no such live worker — summon them first, or check the agentId against YOUR TEAM.' + crewIdsHint(crew, leadId) };
           const contract = resultSchemaOf(w && w.resultSchema);
           if (!contract.ok) return { agentId: aid, error: 'invalid result contract: ' + contract.error };
@@ -1182,6 +1203,15 @@
             catch (e) { job.error = 'session context unavailable: ' + e.message; }
           }
         }
+        /* CREW-LEVEL DELEGATION: a nested worker's cap is carved from this run's REMAINING cap, split across the workers
+           this call starts, never above perWorker; a top-level dispatch keeps perWorker exactly. Each worker is started
+           with depth + 1 and this run appended to its chain. */
+        const carve = crewDelegation
+          ? crewDelegation.childCap({ nested: limits.nested, perWorker, parentCapUsd: deleg.capUsd, parentSpentUsd: deleg.spentUsd, jobs: jobs.filter(j => !j.error).length })
+          : { capUsd: perWorker, refuse: '' };
+        if (carve.refuse) return { content: carve.refuse + '. Do this part yourself, or report back to the agent that assigned it.', summary: 'refused' };
+        const workerCap = carve.capUsd;
+        const childDelegation = crewDelegation ? crewDelegation.childDelegation(limits, leadId) : undefined;
 
         const runWorker = async (job, o2) => {
           o2 = o2 || {};
@@ -1302,7 +1332,8 @@
               // Commander past the lead's end instead of being denied by it, and still fail closed on the consent timeout
               detachedConsent: o2.background === true,
               extraObjects: kitFor(job.builder),   // + the LENT BUILDER when the lead dispatched it with builder:true
-              maxCostUsd: perWorker,           // a runaway worker can't blow the lead's per-run ceiling
+              maxCostUsd: workerCap,           // perWorker; for a nested dispatch, carved from the dispatcher's remaining cap
+              delegation: childDelegation,     // CREW-LEVEL DELEGATION: depth + chain (host-minted, crew-delegation.js)
               maxIters: bound ? lowerPositive(workerMaxIters, bound.maxIters) : workerMaxIters,
               maxToolCalls: bound ? bound.maxTools : undefined,
               onlyHost: job.onlyHost || undefined,   // the lead's host scope (hostScopeOf); the run host enforces it
@@ -1322,8 +1353,8 @@
           const firstText = lastAssistant(result.messages) || '(the worker returned no text)';
           const contract = await enforceStructured(job.resultSchema, firstText, async (errors) => {
             const spent = Number(result.usd) || 0;
-            const remaining = perWorker > 0 ? Math.max(0, perWorker - spent) : 0;
-            if (perWorker > 0 && remaining <= 0) return null;
+            const remaining = workerCap > 0 ? Math.max(0, workerCap - spent) : 0;
+            if (workerCap > 0 && remaining <= 0) return null;
             const repairRunId = newId();
             const repairPool = watchedPool(ctx, o2.background === true ? null : family, null, o2.stall);
             let repair;
@@ -1342,7 +1373,8 @@
                 sessionTitle: job.streamId ? (job.sessionTitle || job.session || '') : undefined,
                 dispatchDelivery: { state: 'internal' },
                 consent: ctx && ctx.consent, extraObjects: WORKER_KIT,
-                maxCostUsd: perWorker > 0 ? remaining : 0,
+                maxCostUsd: workerCap > 0 ? remaining : 0,
+                delegation: childDelegation,
                 maxIters: lowerPositive(4, bound ? lowerPositive(workerMaxIters, bound.maxIters) : workerMaxIters),
                 maxToolCalls: bound ? bound.maxTools : undefined,
                 onlyHost: job.onlyHost || undefined,

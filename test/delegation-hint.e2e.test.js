@@ -18,7 +18,8 @@
    With the switch on:
      - the Overseer's and the crew agent's system text is OFF's with the line added once, right after the SPAWN bullet and
        before SUMMON: the same bytes in both, and nothing else in either request changed;
-     - the crewless lead and the dispatched worker are sent OFF's bytes (no crew to dispatch to; a worker cannot delegate);
+     - the crewless lead and the dispatched worker are sent OFF's bytes (no crew to dispatch to; a worker reads the
+       [CREW DELEGATION] note, never the lead's team note, so the line is not its to carry);
      - a foreground dispatch still runs: the line is a hint, nothing is withheld or refused.
 
    RED on the base (agent/cand-0152 57c741da7): nothing reads the switch, so the ON station sends the OFF bytes.
@@ -230,8 +231,11 @@ async function arm(name, extraEnv) {
       'off: a crew agent chatted with directly is a lead too: it gets the DELEGATE bullet and team_dispatch');
     A.ok(off.crew.system.indexOf('Handle simple work directly') < 0 && off.crew.system.indexOf('Coordinate the Commander') < 0,
       'off: ...with no counterweight at all (the case the audit found)');
-    A.ok(off.worker.system.indexOf('[ORCHESTRATION]') < 0 && off.worker.names.indexOf('team_dispatch') < 0 && off.worker.names.indexOf('team_spawn') < 0,
-      'off: a dispatched worker gets no team note and cannot delegate');
+    // CREW-LEVEL DELEGATION (2026-12-05): a Full Access worker may hold team_dispatch, but never the lead's note or kit
+    // (a crew of one: the worker's only crewmate is its own dispatcher, already in its chain, so it gets no crew note either)
+    A.ok(off.worker.system.indexOf('[ORCHESTRATION]') < 0 && off.worker.system.indexOf('[CREW DELEGATION]') < 0
+      && off.worker.names.indexOf('team_spawn') < 0 && off.worker.names.indexOf('team_summon') < 0,
+      'off: a dispatched worker gets no lead team note and no spawn/summon; with no one outside its chain, no crew note');
     for (const k of KINDS) A.eq(count(off[k].system, 'WHAT A WORKER COSTS'), 0, 'off: no line in the ' + k + ' request');
     A.eq([off.dispatchEnd, off.workerEnd, off.leadRequests], ['done', 'done', 2], 'off: the dispatch runs (the worker finishes, the Overseer answers on its second request)');
     // WHAT ONE WORKER COSTS HERE (the fact the line states; scripted, a worker that answers in one request): the turn the
@@ -278,7 +282,7 @@ async function arm(name, extraEnv) {
       'on: the crew agent\'s own chat carries the counterweight it never had');
     // where there is no one to dispatch to, and where delegating is not possible, nothing is added
     A.ok(same(on.crewless, off.crewless), 'on: a lead with no crew is sent OFF\'s bytes (the crewless note does not carry the line)');
-    A.ok(same(on.worker, off.worker), 'on: a dispatched worker is sent OFF\'s bytes (a worker cannot delegate: no team note, no line)');
+    A.ok(same(on.worker, off.worker), 'on: a dispatched worker is sent OFF\'s bytes (no lead team note, no line)');
     // a hint, not a gate: the dispatch still runs
     A.eq([on.dispatchEnd, on.workerEnd, on.leadRequests], ['done', 'done', 2], 'on: the dispatch still runs (the worker finishes, the Overseer answers on its second request)');
     // (the result names the worker's run, so it is compared by what it reports, not byte for byte)

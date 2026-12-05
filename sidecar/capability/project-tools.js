@@ -40,6 +40,7 @@
 const { composeOffice, stationWithObject, stationWithConnectors } = require('./office.js');
 const { resolveTools } = require('./resolve.js');
 const { CAP_REGISTRY } = require('./registry.js');
+const CrewDelegation = require('./crew-delegation.js');
 const { unavailableTools } = require('./effective-toolsets.js');
 const { withheldCommandTools } = require('./withheld.js');
 const { enforceSyntheticOnly, enforceRunAuthority, enforceEnabledToolsets, impactOfTool, isConnectorTool } = require('../inputpolicy.js');
@@ -104,12 +105,14 @@ function projectStation(agent, origin, role, facts) {
   if (ownerTrusted) add(stationWithObject(station, agentId, 'orchestrator'), 'owner-dm');
   // a group chat's LEAD may stand in a bay room (router.stationFor), which bypasses composeOffice: confer the kit directly
   if (role.lead && Array.isArray(origin.groupTools)) add(stationWithObject(station, agentId, 'orchestrator'), 'group-lead');
-  /* FULL POWER is capability authority: every execution object family and every configured connector. The
-     LEAD-ONLY orchestration invariant holds (a delegated worker gets the whole computer but not team.dispatch), and
-     the BUILDER is never swept in: it is the lead's to lend. */
+  /* FULL POWER is capability authority: every execution object family and every configured connector. The BUILDER is
+     never swept in: it is the lead's to lend. ORCHESTRATION stays the lead's, with ONE narrow exception (CREW-LEVEL
+     DELEGATION, crew-delegation.js): a Full Access delegated worker the host started with a delegation record below
+     MAX_DEPTH gets the orchestrator object here, and projectTools narrows it to team.dispatch + team.subagents. */
+  const crewDelegate = CrewDelegation.grantable(role, unrestricted, ownerTrusted);
   if (unrestricted) {
     for (const objectType of Object.keys(CAP_REGISTRY)) {
-      if (objectType !== 'builder' && (objectType !== 'orchestrator' || role.lead || ownerTrusted)) add(stationWithObject(station, agentId, objectType), 'full-power');
+      if (objectType !== 'builder' && (objectType !== 'orchestrator' || role.lead || ownerTrusted || crewDelegate)) add(stationWithObject(station, agentId, objectType), objectType === 'orchestrator' && crewDelegate && !role.lead && !ownerTrusted ? 'crew-delegation' : 'full-power');
     }
     add(stationWithConnectors(station, agentId, connectorIds), 'full-power');
   }
@@ -123,6 +126,29 @@ function roomObjects(station, agentId) {
   const roomId = station && station.agents && station.agents[agentId] && station.agents[agentId].room;
   const room = roomId && station.rooms && station.rooms[roomId];
   return (room && Array.isArray(room.objects)) ? room.objects : [];
+}
+
+/* narrowCrewOrchestrator — a delegated worker never holds the lead's orchestration kit. Whatever put an orchestrator
+   object in its room (the crew-delegation grant above, or a bay room that happens to carry one), the worker keeps at
+   most the crew pair (CrewDelegation.CREW_TOOLS) and only when `allowCrew`. A tool some OTHER object in the room also
+   grants (the lent builder's station.map/plan/build) is left alone: this narrows orchestration, never a lend. */
+function narrowCrewOrchestrator(resolved, station, agentId, allowCrew) {
+  const orch = new Set((CAP_REGISTRY.orchestrator || []).map(g => g && g.tool).filter(Boolean));
+  const other = new Set();
+  for (const ob of roomObjects(station, agentId)) {
+    if (!ob || ob.objectType === 'orchestrator') continue;
+    for (const g of (CAP_REGISTRY[ob.objectType] || [])) if (g && g.tool) other.add(g.tool);
+  }
+  const drop = name => orch.has(name) && !other.has(name) && !(allowCrew && CrewDelegation.CREW_TOOLS.indexOf(name) >= 0);
+  if (!resolved.tools.some(drop)) return resolved;
+  const approvalRules = Object.assign({}, resolved.approvalRules), networkCaps = Object.assign({}, resolved.networkCaps);
+  for (const name of resolved.tools) if (drop(name)) { delete approvalRules[name]; delete networkCaps[name]; }
+  return Object.assign({}, resolved, {
+    tools: resolved.tools.filter(n => !drop(n)),
+    deferred: (resolved.deferred || []).filter(n => !drop(n)),
+    grants: (resolved.grants || []).filter(g => !(g && drop(g.tool))),
+    approvalRules, networkCaps
+  });
 }
 
 function projectTools(agent, origin, role, facts) {
@@ -141,6 +167,10 @@ function projectTools(agent, origin, role, facts) {
 
   // TOOLSET kill-switch: a family the Commander switched OFF in the TOOLSETS console never reaches this run.
   let resolved = enforceSyntheticOnly(resolveTools(agentId, station, undefined, { disabledCaps: unrestricted ? new Set() : facts.disabledCaps }), realDesktopAuthority);
+  // CREW-LEVEL DELEGATION: a delegated worker keeps at most team.dispatch + team.subagents of the orchestrator kit
+  if (CrewDelegation.isCrewWorker(role, !!origin.ownerTrusted)) {
+    resolved = narrowCrewOrchestrator(resolved, station, agentId, CrewDelegation.grantable(role, unrestricted, !!origin.ownerTrusted));
+  }
   const injected = {};
   if (Array.isArray(origin.groupTools)) {
     // Host-created closures scope these tools to this exact live group turn (registered by the caller). They cannot

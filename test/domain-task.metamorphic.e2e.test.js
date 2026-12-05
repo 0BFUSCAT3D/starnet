@@ -246,7 +246,8 @@ const server = http.createServer((req, res) => {
       const from = seen.length;
       const events = await runLead(NEUTRAL);
       const w = seen.slice(from).filter(s => s.mode === 'scoped' && s.who === 'worker');
-      A.eq(diff(w[0] && w[0].names, control.worker), { missing: ['web_search'], extra: [] }, 'INV-4 scope: the scoped worker lacks web_search against the control worker, and nothing else');
+      // a scope keeps delegation off too (domain-task.js), and since crew-level delegation the control worker holds the pair
+      A.eq(diff(w[0] && w[0].names, control.worker), { missing: ['team_dispatch', 'team_subagents', 'web_search'], extra: [] }, 'INV-4 scope: the scoped worker lacks web_search and the crew delegation pair against the control worker, and nothing else');
       A.ok(!!w[0] && w[0].all.indexOf('[DIRECT DOMAIN CHECK') >= 0 && w[0].all.indexOf('HOST SCOPE SET BY YOUR LEAD]') >= 0, 'INV-4 scope: the worker is told its lead set the scope');
       // the wire marks a failed result 'ERROR: '; the text after it is the run host's direct-domain-target-only refusal
       A.eq(w[1] && w[1].tools[0] && w[1].tools[0].content.replace(/^ERROR: /, ''), 'Your lead scoped this run to the exact host ' + SCOPED

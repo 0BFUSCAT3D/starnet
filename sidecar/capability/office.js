@@ -36,7 +36,8 @@
     const objects = interactive ? [ { instanceId: 'pc1', objectType: 'computer' } ] : fullOffice();
     // every configured connector portal is account-level (not a placed floor prop), so it rides on both surfaces.
     for (const cid of (o.connectorIds || [])) objects.push({ instanceId: 'conn_' + cid, objectType: 'connector', connectorId: cid });
-    // the LEAD (browser-commanded run) alone gets the orchestrator object -> team.dispatch; a delegated worker never does.
+    // the LEAD (browser-commanded run) gets the orchestrator object -> team.dispatch here. A delegated worker never does
+    // through composeOffice; a Full Access one may get a narrowed pair through project-tools.js (crew-delegation.js).
     if (o.lead) objects.push({ instanceId: 'orch1', objectType: 'orchestrator' });
     // ADDITIVE: the agent's REAL placed caps off the floor (THE MOAT). A connector entry carries its binding.
     for (const e of (o.extraObjects || [])) {
