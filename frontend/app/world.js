@@ -8057,8 +8057,12 @@ const World = (() => {
         try { ev.preventDefault(); } catch (_) {}
         abandonCurveGL('WebGL context lost');
       }, false);
-      _gl = _glc.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true }) ||
-            _glc.getContext('experimental-webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true });
+      // THE CHEAP ROUND TRIP (perf/render-loop, 2026-12-04: the WebKit GPU process sat at 66-77% CPU idle, its hottest
+      // frames FormatConverter::convert, vImage premultiply and CopyBGRA8ToRGBA8). The warp writes alpha 1.0 everywhere,
+      // so a premultiplied drawing buffer holds the same pixels and the blit back skips a per-pixel premultiply; the blit
+      // reads the buffer in the same task that drew it, so it never needs preserving between composites.
+      const glOpts = { premultipliedAlpha: true, preserveDrawingBuffer: false };
+      _gl = _glc.getContext('webgl', glOpts) || _glc.getContext('experimental-webgl', glOpts);
       if (!_gl) throw new Error('no webgl');
       const gl = _gl;
       const vs = 'attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.0,1.0); }';
@@ -8103,6 +8107,10 @@ const World = (() => {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);   // NEAREST → crisp pixel art, matches the CPU path
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);   // canvas row 0 is top; flip so texcoords line up right-side-up
+      // Upload premultiplied, as the canvas already stores it, so WebKit does not un-premultiply every pixel on the CPU
+      // first. The Y flip stays: moving it to the blit shifts NEAREST samples that land on a texel edge by one texel
+      // (~1% of a curved frame), while this keeps the output identical (test/crt-upload-parity.test.mjs).
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       gl.uniform1i(gl.getUniformLocation(prog, 'uTex'), 0);
       _glKLoc = gl.getUniformLocation(prog, 'uK'); _glAberrLoc = gl.getUniformLocation(prog, 'uAberr');
       _glVigLoc = gl.getUniformLocation(prog, 'uVig'); _glOverLoc = gl.getUniformLocation(prog, 'uOver');

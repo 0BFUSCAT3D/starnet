@@ -335,8 +335,32 @@ const SFX = {
     return p;
   },
 
+  /* ---- IDLE SUSPEND (perf/render-loop, 2026-12-04): a running AudioContext renders its graph every quantum even
+     in silence — the master limiter, the shared reverb and every ambience bus's open-ended setTargetAtTime (the
+     WebContent profile showed AudioParamTimeline on an idle floor). Every cue here is a self-terminating one-shot,
+     so the context is suspended once the last one (plus the reverb tail) has rung out, and resumed by the next.
+     A cue scheduled while suspended is stamped at the frozen currentTime and plays as the resume lands. ---- */
+  IDLE_TAIL_S: 3,   // the shared reverb's 1.8 s impulse, the longest release, and a margin
+  _busyUntil: 0, _idleTimer: 0,
+  _wake(secs) {
+    const c = SFX.ctx; if (!c) return;
+    if (c.state === 'suspended' || c.state === 'interrupted') { try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { } }
+    const until = Date.now() + (Math.max(0, +secs || 0) + SFX.IDLE_TAIL_S) * 1000;
+    if (until > SFX._busyUntil) SFX._busyUntil = until;
+    if (typeof setTimeout !== 'function') return;   // node (the headless tests): nothing to suspend
+    if (SFX._idleTimer) clearTimeout(SFX._idleTimer);
+    SFX._idleTimer = setTimeout(SFX._idle, Math.max(50, SFX._busyUntil - Date.now()));
+  },
+  _idle() {
+    SFX._idleTimer = 0;
+    const c = SFX.ctx; if (!c || c.state !== 'running' || typeof c.suspend !== 'function') return;
+    const left = SFX._busyUntil - Date.now();
+    if (left > 0) { SFX._idleTimer = setTimeout(SFX._idle, left); return; }
+    try { const p = c.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) { }
+  },
+
   boot() {
-    if (SFX.ctx) { try { if (SFX.ctx.state === 'suspended') SFX.ctx.resume(); } catch (e) { } return; }
+    if (SFX.ctx) { try { if (SFX.ctx.state === 'suspended') SFX.ctx.resume(); } catch (e) { } SFX._wake(0); return; }
     try {
       const c = new (window.AudioContext || window.webkitAudioContext)();
       // master chain: gain -> gentle high-shelf cut (tames harsh harmonics) -> soft limiter -> out
@@ -352,6 +376,7 @@ const SFX = {
       send.connect(verb); verb.connect(wet); wet.connect(master);
       SFX.ctx = c; SFX.master = master; SFX.fx = send; SFX._noise = SFX._noiseBuf(c, 1.5);
       SFX._loadSamples();
+      SFX._wake(0);
     } catch (e) { /* no Web Audio (e.g. headless node) — stay silent */ }
   },
 
@@ -380,6 +405,7 @@ const SFX = {
     g.gain.value = (o.vol != null ? o.vol : 0.5) * SFX.vol;
     src.connect(g); g.connect(SFX._out(c, o.pan));
     src.start(); src.stop(c.currentTime + buf.duration / (o.rate || 1) + 0.05);
+    SFX._wake(buf.duration / (o.rate || 1));
     return true;
   },
 
@@ -421,6 +447,7 @@ const SFX = {
     mk(0); if (det) { mk(det); mk(-det); }                      // detuned stack = warmth, not a thin beep
     f.connect(g); g.connect(SFX._out(c, o.pan));
     if (o.verb && SFX.fx) { const s = c.createGain(); s.gain.value = o.verb; g.connect(s); s.connect(SFX.fx); }
+    SFX._wake((o.when || 0) + dur);
   },
 
   /* ---- filtered noise burst: the basis of satisfying clicks/ticks/whooshes ---- */
@@ -440,6 +467,7 @@ const SFX = {
     src.connect(f); f.connect(g); g.connect(SFX._out(c, o.pan));
     if (o.verb && SFX.fx) { const s = c.createGain(); s.gain.value = o.verb; g.connect(s); s.connect(SFX.fx); }
     src.start(t0); src.stop(t0 + dur + 0.05);
+    SFX._wake((o.when || 0) + dur);
   },
 
   /* ---- backward-compatible primitive: identical signature to the old tone() ----
@@ -636,6 +664,7 @@ const SFX = {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + a + h + r);
     osc.connect(g); g.connect(out);
     osc.start(t0); osc.stop(t0 + a + h + r + 0.05);
+    SFX._wake((o.when || 0) + a + h + r);
   },
   // a sharp filtered-noise INHALE — the newborn's first pull of air (uses the shared noise buffer).
   gasp() {
@@ -649,6 +678,7 @@ const SFX = {
     g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.10 * SFX.vol, t0 + 0.13); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.44);
     src.connect(f); f.connect(g); g.connect(out);
     src.start(t0); src.stop(t0 + 0.5);
+    SFX._wake(0.5);
   },
   // a soft rising bell each time the newborn learns a truth about itself — pitched UP per step (i = 0..3).
   truth(i) {
@@ -697,6 +727,7 @@ const SFX = {
     sub.type = 'sine'; sub.frequency.setValueAtTime(40, t0); sub.frequency.linearRampToValueAtTime(70, t0 + 3.4);
     sg.gain.setValueAtTime(0.0001, t0); sg.gain.linearRampToValueAtTime(0.06 * V, t0 + 3.2); sg.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.4);
     sub.connect(sg); sg.connect(out); sub.start(t0); sub.stop(t0 + 4.6);
+    SFX._wake(4.7);
   }
 };
 
