@@ -341,10 +341,19 @@ const SFX = {
      so the context is suspended once the last one (plus the reverb tail) has rung out, and resumed by the next.
      A cue scheduled while suspended is stamped at the frozen currentTime and plays as the resume lands. ---- */
   IDLE_TAIL_S: 3,   // the shared reverb's 1.8 s impulse, the longest release, and a margin
-  _busyUntil: 0, _idleTimer: 0,
+  _busyUntil: 0, _idleTimer: 0, _suspending: false, _noSuspend: false,
   _wake(secs) {
     const c = SFX.ctx; if (!c) return;
-    if (c.state === 'suspended' || c.state === 'interrupted') { try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { } }
+    // c.state still reads 'running' between _idle's suspend() call and the suspend landing: a cue in that window must
+    // resume too, or the suspend lands after it and the cue sits frozen until the next one. Control messages run in
+    // call order, so this resume always lands after that suspend.
+    if (SFX._suspending || c.state === 'suspended' || c.state === 'interrupted') {
+      SFX._suspending = false;
+      try { const p = c.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) { }
+      // FAIL-SAFE: a webview that will not resume a context without a fresh user gesture would leave every later cue
+      // silent. If this resume has not landed within a second, idle suspend stays off for the session.
+      if (typeof setTimeout === 'function') setTimeout(() => { if (SFX.ctx === c && c.state !== 'running') SFX._noSuspend = true; }, 1000);
+    }
     const until = Date.now() + (Math.max(0, +secs || 0) + SFX.IDLE_TAIL_S) * 1000;
     if (until > SFX._busyUntil) SFX._busyUntil = until;
     if (typeof setTimeout !== 'function') return;   // node (the headless tests): nothing to suspend
@@ -353,10 +362,12 @@ const SFX = {
   },
   _idle() {
     SFX._idleTimer = 0;
-    const c = SFX.ctx; if (!c || c.state !== 'running' || typeof c.suspend !== 'function') return;
+    const c = SFX.ctx; if (!c || SFX._noSuspend || c.state !== 'running' || typeof c.suspend !== 'function') return;
     const left = SFX._busyUntil - Date.now();
     if (left > 0) { SFX._idleTimer = setTimeout(SFX._idle, left); return; }
-    try { const p = c.suspend(); if (p && p.catch) p.catch(() => {}); } catch (e) { }
+    SFX._suspending = true;
+    const done = () => { SFX._suspending = false; };
+    try { const p = c.suspend(); if (p && p.then) p.then(done, done); else done(); } catch (e) { done(); }
   },
 
   boot() {

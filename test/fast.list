@@ -1909,6 +1909,7 @@ test/channels.factory-transport.test.js
 test/channels.live-status.test.js
 
 test/sound-controls.test.js
+test/sfx-idle-suspend.test.js
 test/dossier.forget-compose.test.js
 test/reflect.dedup-only.test.js
 test/aux-cache-policy.test.js
