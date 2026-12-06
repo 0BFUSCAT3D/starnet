@@ -99,5 +99,39 @@ const { makeWorkspaceLease } = require('../sidecar/workspace-lease.js');
     L.release('a', 'r2');
   }
 
+  // ---- 8. interactive priority: a COMMS/channel waiter jumps non-interactive waiters, FIFO among its own ----
+  {
+    const L = makeWorkspaceLease({ waitMs: 5000 });
+    await L.acquire('a', 'cron1');
+    const order = [];
+    const ps = [
+      L.acquire('a', 'cron2').then(v => order.push(['cron2', v.ok])),
+      L.acquire('a', 'tg1', { priority: 'interactive' }).then(v => order.push(['tg1', v.ok])),
+      L.acquire('a', 'loop1', {}).then(v => order.push(['loop1', v.ok])),
+      L.acquire('a', 'tg2', { priority: 'interactive' }).then(v => order.push(['tg2', v.ok])),
+    ];
+    A.eq(L.waitersOf('a'), 4, 'all four waiters queue');
+    A.eq(L.holderOf('a').runId, 'cron1', 'no preemption: the holder keeps the lease');
+    for (const id of ['cron1', 'tg1', 'tg2', 'cron2']) { L.release('a', id); await Promise.resolve(); await Promise.resolve(); }
+    L.release('a', 'loop1');
+    await Promise.all(ps);
+    A.eq(order.map(o => o[0]).join(','), 'tg1,tg2,cron2,loop1', 'interactive waiters first (FIFO), then the rest FIFO');
+    A.eq(order.every(o => o[1] === true), true, 'every waiter was granted');
+    A.eq(L.holderOf('a'), null, 'fully drained');
+  }
+
+  // ---- 9. unknown priority and absent opts keep plain FIFO (back-compat) ----
+  {
+    const L = makeWorkspaceLease({ waitMs: 5000 });
+    await L.acquire('a', 'r1');
+    let first = null;
+    L.acquire('a', 'r2').then(() => { if (!first) first = 'r2'; });
+    L.acquire('a', 'r3', { priority: 'bogus' }).then(() => { if (!first) first = 'r3'; });
+    L.release('a', 'r1');
+    await Promise.resolve(); await Promise.resolve();
+    A.eq(first, 'r2', 'a non-interactive priority value does not reorder the queue');
+    L.release('a', 'r2'); L.release('a', 'r3');
+  }
+
   A.report('workspace-lease.test');
 })().catch(e => { console.error(e); process.exit(1); });

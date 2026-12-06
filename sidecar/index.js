@@ -13504,6 +13504,21 @@ function makeHubDeps(kind, overrides) {
     ownerCardFree: channelOwnerCardFree   // final review #1: what an owner's DM may run without a card
   }, overrides);
 }
+/* TELEGRAM FAST LANE (opt-in, docs/TELEGRAM_FAST_LANE.md). The agent Telegram turns are addressed to instead of the
+   channel's default agent: STARNET_TELEGRAM_FAST_LANE_AGENT (legacy alias SKYNET_TELEGRAM_FAST_LANE_AGENT), else the saved
+   telegram channel record's fastLaneAgent. Read per message. An id that is not on the roster is ignored (default routing)
+   and noted once per id, so a typo can never send the Commander's messages to an unconfigured agent. Unset = unchanged. */
+function telegramFastLaneAgent() {
+  const warned = telegramFastLaneAgent.warned || (telegramFastLaneAgent.warned = new Set());
+  const saved = (channelSecrets && channelSecrets.telegram && channelSecrets.telegram.fastLaneAgent) || '';
+  const raw = String(ENV('TELEGRAM_FAST_LANE_AGENT') || saved || '').trim();
+  if (!raw) return null;
+  if (!agentRoster.has(raw)) {
+    if (!warned.has(raw)) { warned.add(raw); try { console.warn('[telegram] fast lane agent "' + raw + '" is not on the roster; using default routing'); } catch (_) {} }
+    return null;
+  }
+  return raw;
+}
 function startTelegram(token, model, agentCfg) {
   stopTelegram();
   const cfg = agentCfg || {};
@@ -13543,6 +13558,7 @@ function startTelegram(token, model, agentCfg) {
     resolveConsent: channelResolveConsent,
     consentOutcome: channelConsentOutcome,
     secrets: () => channelHubSecrets('telegram'),
+    fastLaneAgent: telegramFastLaneAgent,   // opt-in: STARNET_TELEGRAM_FAST_LANE_AGENT (docs/TELEGRAM_FAST_LANE.md)
     resolveEntryRunConfig: (agentId) => stationHubRunConfig(agentId, channelCredential('telegram')),
     persona: TELEGRAM_PERSONA,
     maxMessageLength: 4096,
@@ -27707,7 +27723,9 @@ async function runOnceCore(o) {
     // (bounded, visible as its in-flight agent.tool_call), then fails truthfully naming the holder. Re-entrant:
     // the holding run's later tools never re-wait.
     if (mutatesWorkspace(c.name)) {
-      const lease = await workspaceLease.acquire(agentId, runId);
+      // INTERACTIVE PRIORITY only when the run carries it (the channel hub sets leasePriority:'interactive'; /api/run's
+      // destructured body cannot, and cron never does): it queues ahead of background waiters, it never preempts the holder.
+      const lease = await workspaceLease.acquire(agentId, runId, (o && o.leasePriority === 'interactive') ? { priority: 'interactive' } : undefined);
       if (!lease.ok) {
         let holderNote = 'another live run of this agent holds the workspace.';
         try {

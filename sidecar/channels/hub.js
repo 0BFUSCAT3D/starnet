@@ -351,6 +351,15 @@
     const maxMessageLength = o.maxMessageLength || 4096;
     const agentPrefix = o.agentPrefix || DEFAULT_AGENT_PREFIX;
     const resolveAgent = typeof o.resolveAgent === 'function' ? o.resolveAgent : null;   // Phase B: the placed floor's routing plan
+    /* FAST LANE (opt-in per-channel agent binding, 2026-12-06). fastLaneAgent: () -> agentId | null (or a fixed string), read
+       LIVE per message. When it names an agent, every inbound turn on this hub is ADDRESSED to that agent exactly as a /talk
+       binding would address it: the floor still resolves it (resolveAgent sees it as boundAgentId and enters at that agent's
+       entry dock), and the run gets that agent's own workspace lease, so a long run of the default agent can no longer hold
+       a chat turn behind its lease. It outranks the chat's saved binding (that record cannot tell a /talk from the
+       auto-saved last resolution) but never overwrites it, so turning the fast lane off restores the chat exactly as it was.
+       Absent / null / malformed = behaviour unchanged. */
+    const fastLaneAgentOpt = typeof o.fastLaneAgent === 'function' ? o.fastLaneAgent
+      : (typeof o.fastLaneAgent === 'string' && o.fastLaneAgent) ? (() => o.fastLaneAgent) : null;
     const getTag = typeof o.getTag === 'function' ? o.getTag : null;                     // FILTER content-routing key (B3 classifier)
     const resolveStation = typeof o.resolveStation === 'function' ? o.resolveStation : null;   // B5: per-bay capability station
     // STEP EDITOR (2026-08-05): stageBriefFor(agentId) -> the standing job brief of the dock this agent crews,
@@ -636,6 +645,13 @@
     // chat ids are already safe (numeric, '-' for groups); the prefix namespaces them away from the browser 'agent'.
     function agentIdFor(chatId) {
       return ChannelHistory.keyFor(chatId, agentPrefix);
+    }
+    // the fast-lane agent for THIS message, or null: validated to the same agentId grammar; a throwing reader degrades to off
+    function fastLaneNow() {
+      if (!fastLaneAgentOpt) return null;
+      let id = null;
+      try { id = fastLaneAgentOpt(); } catch (e) { failNote('channels.hub.fastLane', e); return null; }
+      return (id && AID_RE.test(String(id))) ? String(id) : null;
     }
     /* HOP HISTORY IS KEYED BY CHAT LINEAGE, NOT BY AGENT (sec-taint 09-25). A downstream hop replays its prior turns
        from the channel store. That store was keyed by the hop's agentId alone, so every chat, every line and every
@@ -949,6 +965,8 @@
     }
 
     function currentBoundAgent(chatId, boundAgentId, sec) {
+      const fastLane = fastLaneNow();
+      if (fastLane) return fastLane;
       if (boundAgentId) return boundAgentId;
       if (sec && sec.agentId && AID_RE.test(String(sec.agentId))) return String(sec.agentId);
       return agentIdFor(chatId);
@@ -1233,7 +1251,9 @@
         try { if (typeof store.saveChatRecord === 'function') { store.saveChatRecord(chatId, Object.assign({ agentId: String(target.agentId), channel: channel }, intakeReceiptFor ? { intakeBinding: null } : null)); saved = true; } } catch (_) { saved = false; }
         if (!saved) { await deliver(chatId, '⚠ Could not persist the switch to "' + (target.name || target.agentId) + '" — this chat is still talking to the previous agent.', '', 'command'); return; }
         const nm = target.name && target.name !== target.agentId ? (target.name + ' (' + target.agentId + ')') : target.agentId;
-        await deliver(chatId, 'Now talking to ' + nm + ' — model: ' + (target.model || 'not set') + '.', '', 'command');
+        const fastLaneOn = fastLaneNow();
+        await deliver(chatId, 'Now talking to ' + nm + ' — model: ' + (target.model || 'not set') + '.'
+          + ((fastLaneOn && fastLaneOn !== String(target.agentId)) ? ' Note: the fast lane is on, so messages here go to ' + fastLaneOn + ' until it is turned off; this binding applies after that.' : ''), '', 'command');
         return;
       }
 
@@ -1564,6 +1584,9 @@
       let boundRec = null;
       try { if (bindChats && typeof store.getChatRecord === 'function') boundRec = store.getChatRecord(chatId); } catch (_) {}
       const boundAgentId = (boundRec && boundRec.agentId && AID_RE.test(String(boundRec.agentId))) ? String(boundRec.agentId) : null;
+      // FAST LANE: when on, the turn is addressed to the fast-lane agent instead of the saved binding (see fastLaneAgentOpt)
+      const fastLaneAgentId = fastLaneNow();
+      const addressedAgentId = fastLaneAgentId || boundAgentId;
       let ownerTrusted = false;
       try { ownerTrusted = ownerTrustedFor(msg) === true; } catch (_) { ownerTrusted = false; }
       // The bound owner in ANY chat (commands), and the bound owner in a DIRECT chat (Full Power inheritance —
@@ -1725,18 +1748,18 @@
          the run gets. A binding/fallback resolution carries no dock and the seams read the agent's entry dock. */
       let routedRaw = null;
       if (resolveAgent) {
-        try { routedRaw = resolveAgent({ tag, chatId, text: msg.text, boundAgentId }); }
+        try { routedRaw = resolveAgent({ tag, chatId, text: msg.text, boundAgentId: addressedAgentId }); }
         catch (e) {
           if (!e || e.held !== true) throw e;
-          await holdRouting(chatId, boundAgentId || undefined, intake, e, answers);
+          await holdRouting(chatId, addressedAgentId || undefined, intake, e, answers);
           return;
         }
       }
       const routed = (routedRaw && typeof routedRaw === 'object') ? routedRaw.agentId : routedRaw;
       const routedDock = (routedRaw && typeof routedRaw === 'object' && routedRaw.dockId != null && AID_RE.test(String(routedRaw.dockId))) ? String(routedRaw.dockId) : null;
       const agentId = (routed && AID_RE.test(String(routed))) ? String(routed)
-        : boundAgentId
-        ? boundAgentId
+        : addressedAgentId
+        ? addressedAgentId
         : (sec.agentId && AID_RE.test(String(sec.agentId))) ? String(sec.agentId) : agentIdFor(chatId);
       // the dock this run is AT: only when the floor's own resolution picked this agent (never inferred)
       const dockId = (routedDock && routed && String(routed) === agentId) ? routedDock : null;
@@ -1882,7 +1905,11 @@
       }
       // A host-derived observation of this final resolution, never an input to the next dispatch. Unknown floor
       // clears old evidence; a changed /talk or hard-locked bot cannot inherit another agent's intake receipt.
-      try { if (bindChats && typeof store.saveChatRecord === 'function' && (!boundAgentId || boundAgentId === agentId)) store.saveChatRecord(chatId,
+      // FAST LANE never writes the chat's agentId (turning it off must restore the prior binding); it keeps the stream and
+      // retires any intake evidence that belonged to the previously resolved agent.
+      try { if (fastLaneAgentId) { if (bindChats && typeof store.saveChatRecord === 'function') store.saveChatRecord(chatId,
+          Object.assign({ channel: channel, streamId: canonicalStreamId || undefined }, (intakeReceiptFor && boundRec && boundRec.intakeBinding) ? { intakeBinding: null } : null)); }
+        else if (bindChats && typeof store.saveChatRecord === 'function' && (!boundAgentId || boundAgentId === agentId)) store.saveChatRecord(chatId,
         Object.assign({ agentId: agentId, channel: channel, streamId: canonicalStreamId || undefined },
           intakeReceiptFor ? { intakeBinding: intakeReceiptFor({ agentId, dockId, lineId }) } : null));
         else if (bindChats && intakeReceiptFor && boundRec && boundRec.intakeBinding && typeof store.saveChatRecord === 'function')
@@ -2295,6 +2322,9 @@
             floorless: true,
             prompt: consentPrompt,
             broadcast: true,   // P1: mirror this routed run's lifecycle to the station floor over SSE — it has no browser-local stream
+            // INTERACTIVE LEASE PRIORITY: someone is waiting in this chat, so if this agent's workspace lease is held, this run
+            // queues ahead of routine/background waiters (workspace-lease.js; no preemption of the holder). Cron never sets it.
+            leasePriority: 'interactive',
             // LINE WATCH (additive): the run row records the line + bay it worked AT (the per-line stats and bay lamps)
             lineId: lineId || undefined, dockId: dockId || undefined,
             lineJobId: lineJob ? lineJob.id : undefined,   // (GitHub #191) the run's recovery journal names the job it is a stage of

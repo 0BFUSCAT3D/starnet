@@ -10,10 +10,13 @@
    acquire, so "quick question while a long task runs" is never blocked.
 
    makeWorkspaceLease({ waitMs, now, setTimeout, clearTimeout }) -> {
-     acquire(agentId, runId) -> Promise<
+     acquire(agentId, runId, opts?) -> Promise<
        { ok:true }                                        // held (fresh, re-entrant, or granted after a wait)
        | { ok:false, timedOut:true, holder:{runId,since} } // waited waitMs; the holder is still working
        | { ok:false, cancelled:true }>                     // this run ended/was released while still queued
+                                    // opts.priority === 'interactive' (a COMMS or channel run: the Commander is
+                                    // waiting) queues AHEAD of every non-interactive waiter, FIFO among interactive
+                                    // waiters. No preemption: the current holder keeps the lease until it releases.
      release(agentId, runId),        // idempotent; hands the lease to the next FIFO waiter. Call in the
                                      // run's finally (like concurrencyGate.leave) so it ALWAYS runs.
      holderOf(agentId) -> { runId, since } | null,
@@ -48,15 +51,16 @@
     }
     function gc(agentId, s) { if (!s.holder && !s.queue.length) leases.delete(agentId); }
 
-    function acquire(agentId, runId) {
+    function acquire(agentId, runId, acquireOpts) {
       agentId = key(agentId); runId = key(runId);
+      const interactive = !!(acquireOpts && acquireOpts.priority === 'interactive');
       const s = stateOf(agentId);
       if (!s.holder) { s.holder = { runId, since: now() }; return Promise.resolve({ ok: true }); }
       if (s.holder.runId === runId) return Promise.resolve({ ok: true });   // re-entrant: later tools of the holder never re-wait
       // a second acquire from the SAME queued run (parallel tool calls in one turn) shares the pending promise
       const queued = s.queue.find(w => w.runId === runId);
       if (queued) return queued.promise;
-      const w = { runId, resolve: null, timer: null, promise: null };
+      const w = { runId, interactive, resolve: null, timer: null, promise: null };
       w.promise = new Promise((resolve) => {
         w.resolve = resolve;
         if (waitMs > 0) {
@@ -68,7 +72,14 @@
           }, waitMs);
         }
       });
-      s.queue.push(w);
+      if (interactive) {
+        // ahead of the first non-interactive waiter; behind every earlier interactive waiter
+        let at = s.queue.findIndex(q => !q.interactive);
+        if (at < 0) at = s.queue.length;
+        s.queue.splice(at, 0, w);
+      } else {
+        s.queue.push(w);
+      }
       // waitMs === 0 = never wait: fail immediately with the holder named (still queued-then-removed for one tick? no — resolve now)
       if (waitMs === 0) {
         const i = s.queue.indexOf(w); if (i >= 0) s.queue.splice(i, 1);
