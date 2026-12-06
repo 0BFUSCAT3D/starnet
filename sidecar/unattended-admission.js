@@ -95,7 +95,7 @@ function decide(inp) {
 
    THE RAIL. The weighted tokens unattended work spent in the trailing THRESHOLDS.railMs since the last RESUME, on routes
    that may sign in (a metered key has its dollar caps, a local model costs nothing): at THRESHOLDS.railTokens unattended
-   starts pause. The weight is input-equivalent, the per-run subscription seatbelt's own weighing (loop.js): fresh input,
+   starts pause; 0 (the station default) means the rail is off and never holds. The weight is input-equivalent, the per-run subscription seatbelt's own weighing (loop.js): fresh input,
    cache writes and output at full weight, a cache re-read at 1/10. RESUME (re-arming the posture) starts a fresh count.
 
    NO BURST. A held start is dropped or declined, never queued: after the reset (or RESUME) the next start comes on its
@@ -107,13 +107,22 @@ const WINDOW_RESERVE = 'window-reserve';
 const UNATTENDED_RAIL = 'unattended-rail';
 const ORIGINS = Object.freeze(['nightshift', 'routine', 'loop', 'workshop', 'trigger']);
 // the ONE table: every check reads it (the host's switches only override the two lines, through thresholds())
-const THRESHOLDS = Object.freeze({ windowPct: 90, staleMs: 12 * 3600000, railTokens: 2000000, railMs: 24 * 3600000 });
+// railTokens 0 = the rail is OFF by default (Commander ruling: authorized work is never held by the unattended token rail)
+const THRESHOLDS = Object.freeze({ windowPct: 90, staleMs: 12 * 3600000, railTokens: 0, railMs: 24 * 3600000 });
+const RAIL_TOKENS_MAX = 1e12;
 
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
 const acct = a => (!a || a === 'primary') ? 'primary' : String(a);
 function isUnattended(origin) { return typeof origin === 'string' && ORIGINS.indexOf(origin) >= 0; }
 
-// the switches: a number sets a line, 0 or 'off' turns it off, anything else keeps the default
+// the saved limits.set knob unattendedRailTokens: a whole number 0..RAIL_TOKENS_MAX, else null (not set)
+function railTokensSetting(v) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= RAIL_TOKENS_MAX ? v : null;
+}
+
+/* the switches: a number sets a line, 0 or 'off' turns it off, anything else keeps the default.
+   railTokens precedence: explicit setting (over.railTokensSetting, the saved unattendedRailTokens knob)
+   > env var (over.railTokens: STARNET_/SKYNET_UNATTENDED_RAIL_TOKENS, read by the host) > default 0 (off). */
 function thresholds(over) {
   const o = over || {};
   const pick = (v, d, max) => {
@@ -123,8 +132,13 @@ function thresholds(over) {
     const n = Number(s);
     return Number.isFinite(n) && n >= 0 && n <= max ? n : d;
   };
-  return Object.freeze(Object.assign({}, THRESHOLDS, { windowPct: pick(o.windowPct, THRESHOLDS.windowPct, 100), railTokens: pick(o.railTokens, THRESHOLDS.railTokens, 1e12) }));
+  const setting = railTokensSetting(o.railTokensSetting);
+  const railTokens = setting != null ? setting : pick(o.railTokens, THRESHOLDS.railTokens, RAIL_TOKENS_MAX);
+  return Object.freeze(Object.assign({}, THRESHOLDS, { windowPct: pick(o.windowPct, THRESHOLDS.windowPct, 100), railTokens }));
 }
+
+// the effective rail line for the same inputs thresholds() takes: { railTokensSetting, railTokens (env) } -> number, 0 = off
+function effectiveRailTokens(over) { return thresholds(over).railTokens; }
 
 // a usage receipt's weight in input-equivalent tokens (reasoning is inside `out`, never added twice)
 function weigh(r) {
@@ -246,4 +260,4 @@ function tokensPerStart(receipts, q) {
 }
 
 module.exports = { fingerprint, settle, decide, canonical, AWAITING_VERDICT, DEAD_END,
-  WINDOW_RESERVE, UNATTENDED_RAIL, ORIGINS, THRESHOLDS, isUnattended, thresholds, weigh, windowReading, railTally, admit, say, tokensPerStart };
+  WINDOW_RESERVE, UNATTENDED_RAIL, ORIGINS, THRESHOLDS, RAIL_TOKENS_MAX, isUnattended, thresholds, railTokensSetting, effectiveRailTokens, weigh, windowReading, railTally, admit, say, tokensPerStart };

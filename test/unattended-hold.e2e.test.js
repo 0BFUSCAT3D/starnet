@@ -18,7 +18,14 @@
      2b. a routine the user asks for from his own message (routine.manage run_now) fires on the next tick at 92%, is never
         held, and its calls carry no unattended origin (B2);
      4b. WAIT and CHECK WITH ME, even sent with resumeHalt, resume nothing: railResumed false and a new routine stays held (B1);
-        the ROUTINES row's tokens per fire and the AUTONOMY panel's tokens per beat are their starts' receipts, weighted. */
+        the ROUTINES row's tokens per fire and the AUTONOMY panel's tokens per beat are their starts' receipts, weighted.
+   The rail is OFF by default (Commander ruling): every boot that exercises a rail hold sets STARNET_UNATTENDED_RAIL_TOKENS itself.
+   And the rail-off round (section 5):
+     5a. a default boot (no env, no saved setting) admits an unattended start past 2M;
+     5b. the env var still sets a holding rail;  5c. the saved unattendedRailTokens beats the env, and a saved 0 turns it off;
+     5d. the agent tool's body (resumeHalt:false, resumeRail:true) re-arms the rail when no E-STOP stands;
+     5e. under an E-STOP the same body lifts nothing: railResumed false, the halt stands (read back);
+     5f. the Commander's RESUME (POST /api/halt/resume) resets the rail and clears the halt. */
 'use strict';
 const A = require('./_assert.js');
 const fs = require('node:fs');
@@ -71,7 +78,7 @@ function startUpstream(win) {
       } catch (_) { /* not JSON: classify the raw body */ }
       const kind = (/JOB:/.test(last) && /GROUNDS:/.test(last)) ? 'beat' : last.indexOf(MARK.ask) >= 0 ? 'ask' : last.indexOf(MARK.user) >= 0 ? 'user' : last.indexOf(MARK.routine) >= 0 ? 'routine'
         : last.indexOf(MARK.loop) >= 0 ? 'loop' : last.indexOf(MARK.build) >= 0 ? 'build' : 'other';
-      calls.push({ kind, at: Date.now(), pct: win.pct, said: kind === 'other' ? last.slice(-160) : undefined });
+      calls.push({ kind, at: Date.now(), pct: win.pct, said: kind === 'other' ? last.slice(-160) : undefined, last });
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'x-codex-primary-used-percent': String(win.pct), 'x-codex-primary-window-minutes': '300',
         'x-codex-primary-reset-at': String(Math.floor(win.resetsAt / 1000)) });
       // the user's ask (2b): his message's first turn calls routine.manage run_now on the routine the test names; then it answers
@@ -190,8 +197,9 @@ function hotBeliefs(now) {
   };
   const holdRow = (e, binding) => e && e.binding === binding || (e && e.detail && e.detail.hold === binding);
   // a boot, and the page's push of the ChatGPT sign-in's endpoint (the loopback fake) that every page load makes
-  const boot = async () => {
-    await fx.start();
+  const RAIL_ENV = { STARNET_UNATTENDED_RAIL_TOKENS: '2000000' };   // the rail is off by default: a rail case sets its line
+  const boot = async (extraEnv) => {
+    await fx.start(extraEnv);
     const pushed = await fx.request('/api/key', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-StarNet-Token': IPC }, body: JSON.stringify({ provider: 'codex', key: '', baseUrl: up.base + '/codex' }) });
     A.eq(pushed.status, 200, 'the ChatGPT sign-in\'s endpoint is the loopback fake');
   };
@@ -327,7 +335,7 @@ function hotBeliefs(now) {
     fs.appendFileSync(callsFile, seed.map(r => JSON.stringify(r)).join('\n') + '\n');
     // the rail's own count: the unattended calls of the last 24 h, weighted (fresh input, cache writes and output whole, a cache read at 1/10)
     const railCount = Math.round(receipts().filter(r => r.origin && r.at > Date.now() - 24 * HOUR && !r.usageMissing).reduce((s, r) => s + weigh(r), 0));
-    await boot();
+    await boot(RAIL_ENV);
     // tokens per fire (the ROUTINES row) and per beat (the AUTONOMY panel) are their starts' own receipts, weighted the rail's way
     const fire2 = ((await fx.json('GET', '/api/cron')).body.jobs || []).find(j => j && j.id === routine2) || {};
     const want2 = perStart('routine', routine2);
@@ -373,12 +381,102 @@ function hotBeliefs(now) {
     const notAgain = await posture(true);
     A.eq(notAgain.body && notAgain.body.railResumed, false, 'a re-arm while the rail is not holding resumes nothing (the count is not reset)');
     await fx.stop();
-    await boot();
+    await boot(RAIL_ENV);
     await sleep(1500);
     const s4 = await status();
     A.ok(s4.binding !== 'unattended-rail', 'the resume survives a restart: ' + s4.binding);
     const rearmed = await posture(true);
     A.eq(rearmed.body && rearmed.body.railResumed, false, 'after the restart the rail still counts from the RESUME, so a re-arm has nothing to lift');
+
+    /* ===== 5. the rail is off by default; env, saved setting, and the two re-arms ===== */
+    const knobsFile = path.join(ws, 'runtime.knobs.json');
+    const setRailKnob = v => {
+      for (const f of [knobsFile, knobsFile + '.bak']) { try { fs.rmSync(f, { force: true }); } catch (_) {} }
+      if (v != null) fs.writeFileSync(knobsFile, JSON.stringify({ knobs: { unattendedRailTokens: v } }));
+    };
+    // 2.1M weighted unattended tokens stamped NOW, while the station is stopped: after any re-arm, so the rail counts them
+    const seedRail = tag => {
+      const at = Date.now();
+      const rows = [0, 1, 2].map(i => ({ v: 1, at, ms: 1000, provider: 'codex', account: 'primary', model: MODEL, uncachedIn: 700000, cacheRead: 0, cacheWrite: 0, out: 0, reasoning: 0, end: 'done', origin: 'routine', ref: 'seeded-' + tag, start: 'seeded-' + tag + '-' + i }));
+      fs.appendFileSync(callsFile, rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+    };
+    // one new routine fire: did it reach the provider, or was it paused by the rail (and at what line)?
+    const probe = async name => {
+      const t = Date.now();
+      const id = await routine(MARK.routine + ' ' + name, 'in 1s', name);
+      const railRows = async () => held(await ledger(), e => e.ts >= t && e.jobId === id && holdRow(e, 'unattended-rail'));
+      // this routine's own call (matched by its name), never a leftover fire from the previous boot
+      const wentNamed = () => up.calls.some(c => c.at >= t && c.kind === 'routine' && String(c.last || '').indexOf(name) >= 0);
+      await until(async () => wentNamed() || (await railRows()).length > 0, 12000);
+      await sleep(800);
+      const rows = await railRows();
+      return { went: wentNamed(), railRows: rows.length, limit: rows[0] && rows[0].detail ? rows[0].detail.limit : null };
+    };
+    // the autonomy.set tool's exact body (sidecar/tools/builtin/station-control.js): never lifts an E-STOP, asks a rail-only re-arm
+    const toolBody = () => ({ posture: { initiative: 'leash', reach: 'sandbox', leashPerDay: 12 }, resumeHalt: false, resumeRail: true });
+
+    // 5a. default boot: no env, no saved setting -> past 2M an unattended start is admitted
+    await fx.stop();
+    seedRail('5a');
+    setRailKnob(null);
+    await boot();
+    const pa = await probe('cobalt meadow');
+    A.eq([pa.went, pa.railRows], [true, 0], '5a: default boot, rail off: an unattended start past 2M is admitted — ' + JSON.stringify(pa));
+    evidence.defaultOff = pa;
+
+    // 5b. env set: the rail still holds
+    await fx.stop();
+    await boot(RAIL_ENV);
+    const pb = await probe('saffron tunnel');
+    A.eq([pb.went, pb.railRows, pb.limit], [false, 1, 2000000], '5b: STARNET_UNATTENDED_RAIL_TOKENS=2000000: the rail holds — ' + JSON.stringify(pb));
+
+    // 5c. saved setting beats env: a saved 1.5M is the line despite env 2M; a saved 0 turns the rail off despite env
+    await fx.stop();
+    setRailKnob(1500000);
+    await boot(RAIL_ENV);
+    const pc1 = await probe('granite violet');
+    A.eq([pc1.went, pc1.railRows, pc1.limit], [false, 1, 1500000], '5c: saved unattendedRailTokens 1.5M wins over env 2M — ' + JSON.stringify(pc1));
+    await fx.stop();
+    setRailKnob(0);
+    await boot(RAIL_ENV);
+    const pc0 = await probe('walnut ember');
+    A.eq([pc0.went, pc0.railRows], [true, 0], '5c: a saved 0 turns the rail off despite env 2M — ' + JSON.stringify(pc0));
+    setRailKnob(null);
+    evidence.settingWins = { limit: pc1.limit, zeroOff: pc0.went };
+
+    // 5d. re-arm via the agent tool path, no E-STOP: railResumed true, the next start is admitted
+    await fx.stop();
+    await boot(RAIL_ENV);
+    const pd0 = await probe('copper lagoon');
+    A.eq([pd0.went, pd0.railRows], [false, 1], '5d: before the re-arm the rail holds — ' + JSON.stringify(pd0));
+    const toolRearm = await fx.deskJson('POST', '/api/autonomy/posture', toolBody());
+    A.eq([toolRearm.status, toolRearm.body && toolRearm.body.railResumed, !!(toolRearm.body && toolRearm.body.haltLifted)], [200, true, false],
+      '5d: the tool body (resumeHalt:false, resumeRail:true) re-arms the rail — ' + String(toolRearm.text).slice(0, 300));
+    const pd1 = await probe('maple quartz');
+    A.eq([pd1.went, pd1.railRows], [true, 0], '5d: after the tool re-arm the next start is admitted — ' + JSON.stringify(pd1));
+
+    // 5e. E-STOP is not lifted by the tool body: railResumed false, the halt stands, and a read-back still says halted
+    await fx.stop();
+    seedRail('5e');
+    await boot(RAIL_ENV);
+    const pe0 = await probe('juniper harbor');
+    A.eq([pe0.went, pe0.railRows], [false, 1], '5e: the rail holds again before the E-STOP — ' + JSON.stringify(pe0));
+    const stop = await fx.json('POST', '/api/halt');
+    A.eq(stop.status, 200, '5e: E-STOP engaged — ' + String(stop.text).slice(0, 200));
+    const underStop = await fx.deskJson('POST', '/api/autonomy/posture', toolBody());
+    const ub = underStop.body || {};
+    A.eq([underStop.status, ub.railResumed, !!(ub.halt && ub.halt.halted), !!ub.haltLifted], [200, false, true, false],
+      '5e: under E-STOP the tool body lifts nothing: railResumed false, halt.halted true, haltLifted falsy — ' + String(underStop.text).slice(0, 400));
+    const haltRead = await fx.json('GET', '/api/halt');
+    A.ok(haltRead.status === 200 && haltRead.body && !!haltRead.body.halted, '5e: the haltStatus read-back still shows halted — ' + String(haltRead.text).slice(0, 300));
+    evidence.toolUnderEstop = { railResumed: ub.railResumed, halted: ub.halt && ub.halt.halted, haltLifted: ub.haltLifted, readBack: haltRead.body && haltRead.body.halted };
+
+    // 5f. the Commander's RESUME resets the rail and clears the halt
+    const cmdResume = await fx.json('POST', '/api/halt/resume', { confirm: true });
+    A.eq([cmdResume.status, cmdResume.body && cmdResume.body.railResumed, !!(cmdResume.body && cmdResume.body.halted)], [200, true, false],
+      '5f: the Commander\'s RESUME: railResumed true and the halt cleared — ' + String(cmdResume.text).slice(0, 400));
+    const afterResume = await fx.json('GET', '/api/halt');
+    A.ok(afterResume.body && !afterResume.body.halted, '5f: haltStatus read-back: not halted — ' + String(afterResume.text).slice(0, 300));
   } finally {
     await fx.dispose().catch(() => {});
     await new Promise(r => up.server.close(r));

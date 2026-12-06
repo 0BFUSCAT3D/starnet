@@ -42,12 +42,18 @@ const ask = (origin, readings, extra) => admit(Object.assign({ origin, provider:
 
 // ---- the thresholds live in one place ----
 (function onePlace() {
-  A.eq([T.windowPct, T.staleMs, T.railTokens, T.railMs], [90, 12 * HOUR, 2000000, 24 * HOUR], 'THRESHOLDS: 90% of a window, a 12 h freshness bound, a 2M weighted rail over 24 h');
+  A.eq([T.windowPct, T.staleMs, T.railTokens, T.railMs], [90, 12 * HOUR, 0, 24 * HOUR], 'THRESHOLDS: 90% of a window, a 12 h freshness bound, the rail OFF (0) by default, a 24 h rail span');
   A.ok(Object.isFrozen(T), 'and they are frozen: one table, read by every check');
-  A.eq([thresholds({}).windowPct, thresholds({}).railTokens], [90, 2000000], 'no override: the defaults (ON by default for unattended work)');
+  A.eq([thresholds({}).windowPct, thresholds({}).railTokens], [90, 0], 'no override: the window reserve on, the rail off');
+  A.eq(UA.effectiveRailTokens({}), 0, 'effectiveRailTokens: default 0');
+  A.eq(UA.effectiveRailTokens({ railTokens: '5000000' }), 5000000, 'effectiveRailTokens: the env var sets the rail');
+  A.eq(UA.effectiveRailTokens({ railTokensSetting: 3000000, railTokens: '5000000' }), 3000000, 'effectiveRailTokens: an explicit setting beats the env var');
+  A.eq(UA.effectiveRailTokens({ railTokensSetting: 0, railTokens: '5000000' }), 0, 'effectiveRailTokens: an explicit setting of 0 turns the rail off over the env var');
+  A.eq(UA.effectiveRailTokens({ railTokensSetting: -1, railTokens: '5000000' }), 5000000, 'effectiveRailTokens: an invalid setting falls back to the env var');
+  A.eq(admit({ origin: 'routine', provider: 'codex', signIn: true, readings: [], rail: { tokens: 1e12 }, now: NOW, thresholds: T }).admit, true, 'the default (0) never holds, whatever the count');
   A.eq([thresholds({ windowPct: '0', railTokens: 'off' }).windowPct, thresholds({ windowPct: '0', railTokens: 'off' }).railTokens], [0, 0], 'the switches: 0 or off turns either one off');
   A.eq([thresholds({ windowPct: '95', railTokens: '5000000' }).windowPct, thresholds({ windowPct: '95', railTokens: '5000000' }).railTokens], [95, 5000000], 'a number sets it');
-  A.eq([thresholds({ windowPct: 'lots', railTokens: '-3' }).windowPct, thresholds({ windowPct: 'lots', railTokens: '-3' }).railTokens], [90, 2000000], 'a value that is not a number keeps the default');
+  A.eq([thresholds({ windowPct: 'lots', railTokens: '-3' }).windowPct, thresholds({ windowPct: 'lots', railTokens: '-3' }).railTokens], [90, 0], 'a value that is not a number keeps the default');
   A.eq(UA.ORIGINS, ['nightshift', 'routine', 'loop', 'workshop', 'trigger'], 'the unattended starters: an away-shift beat, a routine fire, a loop tick, an away build, a line trigger\'s fire');
 })();
 
@@ -104,6 +110,8 @@ const ask = (origin, readings, extra) => admit(Object.assign({ origin, provider:
 
 // ---- the rail: unattended receipts only, the trailing 24 h, since the last RESUME ----
 (function rail() {
+  const T = thresholds({ railTokens: '2000000' });   // the rail is off by default; switch it on to exercise it
+  const ask = (origin, readings, extra) => admit(Object.assign({ origin, provider: 'codex', signIn: true, readings, rail: { tokens: 0 }, now: NOW, thresholds: T }, extra || {}));
   const r = (at, origin, uncachedIn, cacheRead) => ({ v: 1, at, provider: 'codex', account: 'primary', uncachedIn, cacheRead: cacheRead || 0, cacheWrite: 0, out: 0, origin });
   const recs = [
     r(NOW - 25 * HOUR, 'routine', 900000),            // older than 24 h: rolled off
@@ -206,7 +214,7 @@ const sliceOr = (header, max) => { try { const b = A.fnBody(SRC, header); return
   A.ok(/trigger === 'schedule'/.test(hop) && /asUnattended\(sc\.origin, sc\.ref, \(\) => runOnce\(o\), sc\.start\)/.test(hop) && /LineRunner\.makeLineRunner\(\{ chain: chainRunner, runOnce: lineHopRun,/.test(SRC),
     'a work-line hop of a scheduled fire re-enters the scope its fire recorded (a Run Now, channel or step-test hop does not)');
   // B1: RESUME is a re-arm of a posture that turns unattended work on, never any posture write that asks resumeHalt
-  A.ok(/if \(resumeRequested && \(commanderPosture\.summary\(\) \|\| \{\}\)\.actsUnattended === true\) railResumed = resumeUnattendedRail\(\)/.test(sliceOr('async function handleAutonomyPosture(', 14000)),
+  A.ok(/if \(\(resumeRequested \|\| railOnlyRequested\) && \(commanderPosture\.summary\(\) \|\| \{\}\)\.actsUnattended === true\) railResumed = resumeUnattendedRail\(\)/.test(sliceOr('async function handleAutonomyPosture(', 14000)),
     'RESUME lifts the rail only on a posture that turns unattended work on (SMALL JOBS or FREE): WAIT, SUGGEST and CHECK WITH ME resume nothing');
   // B2: run_now asked from a person's own run marks its fire as theirs (no unattended start is running around the call)
   const rtr = SRC.indexOf('triggerRoutine: async (id) => {'), trig = rtr >= 0 ? SRC.slice(rtr, rtr + 600) : '';

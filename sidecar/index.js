@@ -9965,9 +9965,11 @@ function proveFutileDesk(agentId, mark) {
    Background passes (reflection, study, scout, quest refresh, skill review) keep their own sign-in ceiling (auxgovernor).
    Each unattended start runs in its origin scope (asUnattended), which stamps its usage receipts: the rail counts those, and
    tokens per beat / per fire average them. A held start is dropped, never queued: after a reset or a RESUME the next one comes
-   on its own schedule, no burst. The switches: STARNET_UNATTENDED_WINDOW_PCT and STARNET_UNATTENDED_RAIL_TOKENS (a number sets
-   the line, 0 or off turns it off); every other number is UnattendedAdmission.THRESHOLDS. */
-const UNATTENDED_LIMITS = UnattendedAdmission.thresholds({ windowPct: ENV('UNATTENDED_WINDOW_PCT'), railTokens: ENV('UNATTENDED_RAIL_TOKENS') });
+   on its own schedule, no burst. The switches: STARNET_UNATTENDED_WINDOW_PCT and the rail line. The rail defaults to 0 = off;
+   precedence is the saved unattendedRailTokens setting (limits.set, boot-frozen) > STARNET_UNATTENDED_RAIL_TOKENS > 0
+   (a number sets the line, 0 or off turns it off); every other number is UnattendedAdmission.THRESHOLDS. */
+const UNATTENDED_LIMITS = UnattendedAdmission.thresholds({ windowPct: ENV('UNATTENDED_WINDOW_PCT'), railTokens: ENV('UNATTENDED_RAIL_TOKENS'),
+  railTokensSetting: runtimeBootSaved.unattendedRailTokens });
 const UNATTENDED_ROWS_MAX = 20000;   // unattended receipts kept in memory (the file itself is bounded by usage-receipts' rotation)
 const readingSource = require('./sub-usage.js').readingSource;
 // RESUME: when the Commander last re-armed autonomy while the rail held — the rail counts from there. Survives a restart.
@@ -30346,6 +30348,10 @@ async function handleAutonomyPosture(req, res) {
     if (grants && !workshopRaiseAtDesk(req, res, NIGHTSHIFT_AGENT, true)) return;
   }
   const resumeRequested = postureWritten && body.resumeHalt === true;
+  // Rail-only re-arm (resumeRail:true, e.g. the autonomy.set tool): resets the 24-hour rail tally WITHOUT lifting any E-STOP.
+  // Computed before any halt lifts below, and refused while any E-STOP stands (cron, night shift, loops or overseer).
+  let railOnlyRequested = false;
+  try { railOnlyRequested = postureWritten && body.resumeRail === true && !haltStatus().halted; } catch (_) {}
   let beliefsAdmitted = true, beliefsReason = '', beliefsForgotten = [];
   try { const w = commanderPosture.set(posture, body.beliefs); beliefsAdmitted = w.beliefsAdmitted; beliefsReason = w.reason; beliefsForgotten = w.forgotten; }
   catch (e) {
@@ -30371,7 +30377,7 @@ async function handleAutonomyPosture(req, res) {
   // the LET IT WORK or FULL POWER card). WAIT, SUGGEST and CHECK WITH ME lift E-STOP halts as before, and resume nothing here.
   // railResumed (additive) is true only when this write lifted the rail.
   let railResumed = false;
-  try { if (resumeRequested && (commanderPosture.summary() || {}).actsUnattended === true) railResumed = resumeUnattendedRail(); }
+  try { if ((resumeRequested || railOnlyRequested) && (commanderPosture.summary() || {}).actsUnattended === true) railResumed = resumeUnattendedRail(); }
   catch (e) { failNote('unattended.resume', e); }
   // if the (new) posture permits acting and the timer isn't running yet, arm it NOW (no restart); if it dropped
   // below acting, we LEAVE the timer armed — its own gate returns binding:'posture' and no beat fires, which is
@@ -31243,9 +31249,12 @@ async function handleHaltResume(req, res) {
   });
   attempt('overseer', () => { overseer.resumeReviews(); });
   attempt('plugins', () => { pluginRuntime.setJobsPaused(false); reloadExtensions().catch((e) => failNote('plugins.resume', e)); });   // E-STOP paused their jobs
+  // the Commander's RESUME also restarts the unattended rail's 24-hour count (railResumed, additive)
+  let railResumed = false;
+  try { railResumed = !!resumeUnattendedRail(); } catch (e) { failNote('unattended.resume', e); }
   const state = haltStatus();
   const ok = !state.halted && Object.keys(errors).length === 0;
-  haltJson(res, ok ? 200 : 503, { ok, ...state, errors });
+  haltJson(res, ok ? 200 : 503, { ok, ...state, errors, railResumed });
 }
 
 // Unlike ordinary beat accounting, a stop/resume receipt owes a durable read-back.

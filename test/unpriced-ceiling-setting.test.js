@@ -208,7 +208,7 @@ function runSubscription(maxSubscriptionTokens, perTurn, maxIters) {
   A.ok(sib && sib.label === 'SIGN-IN TOKEN CEILING' && /ChatGPT, Grok, Kimi or a Claude subscription/.test(sib.hint), 'the sign-in ceiling is named for every sign-in it covers: ' + (sib && sib.label));
   A.ok(row && /0 = no ceiling/.test(row.hint) && row.applies === 'next-run' && /price/.test(row.hint), 'the hint says what it governs, 0 = no ceiling, and when it applies: ' + (row && row.hint));
   A.ok(sib && sib.applies === 'next-run', 'and so does SIGN-IN TOKEN CEILING: ' + (sib && sib.hint));
-  A.eq(uc.F.length, 6, 'one new row, nothing else added');
+  A.eq(uc.F.length, 7, 'one new row here, plus the unattended token rail (unattendedRailTokens); nothing else added');
 
   // ---- limits.set (station.power) carries every Runtime limits key ----
   const { makeStationControlTools, cardFor } = require('../sidecar/tools/builtin/station-control.js');

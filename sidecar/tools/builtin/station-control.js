@@ -120,8 +120,9 @@
       const cur = await env.route('GET', '/api/autonomy/posture');
       const s = (cur.json && cur.json.summary) || {};
       const posture = { initiative: a.initiative || s.initiative, reach: a.reach || s.reach, leashPerDay: a.leashPerDay != null ? Number(a.leashPerDay) : s.leashPerDay };
-      // ⛔ resumeHalt:false — this route lifts the E-STOP when asked to; only the Commander lifts it
-      return env.route('POST', '/api/autonomy/posture', { posture, resumeHalt: false });
+      // ⛔ resumeHalt:false — this route lifts the E-STOP when asked to; only the Commander lifts it.
+      // resumeRail:true re-arms only the unattended token rail; the route refuses that rail-only re-arm while any E-STOP stands.
+      return env.route('POST', '/api/autonomy/posture', { posture, resumeHalt: false, resumeRail: true });
     } });
   def('scheduler.set', { takes: '{on}', power: a => onOff(a.on), card: a => (onOff(a.on) ? 'turn routines ON: scheduled jobs start running unattended.' : 'turn routines OFF.'),
     run: async (a, env) => {
