@@ -9,7 +9,7 @@
 
    Reasons: auth · billing · rate_limit · quota_exhausted · overloaded · server_error · timeout ·
             context_overflow · output_cap · call_too_expensive · call_timeout · model_not_found · content_policy_blocked ·
-            format_error · tls_certificate · local_memory · local_timeout · local_error · endpoint_mismatch ·
+            cli_safeguards_refusal · format_error · tls_certificate · local_memory · local_timeout · local_error · endpoint_mismatch ·
             template_refusal · unreachable · unknown.
 
    Priority pipeline: content/policy -> HTTP status (code+message consulted inside the ambiguous 400 branch)
@@ -63,6 +63,13 @@
     call_timeout:           { retryable: false, shouldRotateCredential: false, shouldFallback: false, shouldCompress: false },
     model_not_found:       { retryable: false, shouldRotateCredential: false, shouldFallback: true,  shouldCompress: false },
     content_policy_blocked: { retryable: false, shouldRotateCredential: false, shouldFallback: false, shouldCompress: false },
+    /* CLAUDE CODE'S SAFEGUARDS REFUSAL (2026-12-06). The CLI's session-scoped flag: "…safeguards flagged this message…
+       Start a new session, or later messages can be flagged". The flag rides the SESSION, not the request, so the same
+       turn on a fresh child may well be answered. ONE resend (retryBudget 1), always on a new child (claude-cli.js
+       SAFEGUARDS REFUSAL); a second refusal is surfaced as content_policy_blocked. Never a credential problem: rotating
+       to another sign-in to get past a safety flag is exactly what this must not do. Generic content_policy_blocked
+       above is unchanged. */
+    cli_safeguards_refusal: { retryable: true,  shouldRotateCredential: false, shouldFallback: false, shouldCompress: false, retryBudget: 1 },
     format_error:           { retryable: false, shouldRotateCredential: false, shouldFallback: false, shouldCompress: false },
     /* A TLS CERTIFICATE the machine does not trust (expired, self-signed, a corporate proxy re-signing HTTPS).
        Waiting never fixes a certificate, so no retry — but a DIFFERENT provider is a different host and may
@@ -515,6 +522,10 @@
   const DAILY_FREE_CAP_RE = /free-models-per-day/;
   function isQuotaExhausted(low) { return DAILY_FREE_CAP_RE.test(low) || (QUOTA_EXHAUSTED_RE.test(low) && !SHORT_WINDOW_RE.test(low)); }
 
+  // Claude Code's session-scoped safeguards refusal (REASONS.cli_safeguards_refusal). Matched on lower-cased text.
+  const SAFEGUARDS_REFUSAL_RE = /safeguards? (?:have |has )?flagged this message|start a new session,? or later messages (?:can|may|will) be flagged/;
+  function isSafeguardsRefusal(text) { return SAFEGUARDS_REFUSAL_RE.test(String(text == null ? '' : text).toLowerCase()); }
+
   function pickReason(status, code, low, err, ctx) {
     // the one-shot guard proved the small model's reply unusable (it wraps a provider error it saw as its cause): its own verdict
     if (err && err.oneShotUnusable === true) return 'oneshot_unusable';
@@ -540,6 +551,13 @@
        instead of retrying or failing over — and agent.run.error.transient lied about why. A real policy
        refusal never arrives as 429/5xx; it comes as 400/403/422 or with no status at all. */
     const transportStatus = status === 429 || (status >= 500 && status < 600) || status === 408;
+    /* 1-. Claude Code's safeguards refusal, BEFORE the generic policy pattern below (its text says "flagged", which would
+       file it as a final content_policy_blocked). An error the adapter already stamped content_policy_blocked (the
+       refusal came back on the fresh child too) keeps that verdict: it is never retried a second time. */
+    const lcode = String(code || '').toLowerCase();
+    // a sign-in (401) or usage-limit verdict is never re-read as the refusal from its text (QA 2026-12-06)
+    const credentialVerdict = status === 401 || lcode === 'usage_limit_reached' || lcode === 'provider_not_configured';
+    if (lcode !== 'content_policy_blocked' && (lcode === 'cli_safeguards_refusal' || (!transportStatus && !credentialVerdict && SAFEGUARDS_REFUSAL_RE.test(low)))) return 'cli_safeguards_refusal';
     if (!transportStatus && /content[ _]?policy|moderation|flagged|safety|content_filter/.test(low)) return 'content_policy_blocked';
     // 1a. an image sent to a model that cannot see it: whatever status carried it (OpenRouter 404, a vendor 400),
     //     the same request is refused again — never a malformed request to fold or a key to rotate
@@ -686,6 +704,6 @@
     };
   }
 
-  return { classifyApiError, REASONS, transportDetail, annotateTransport, isImageInputRefusal, isTemplateRefusal, hostScope,
-    _internals: { extractStatus, extractCode, extractMessage, classify400, pickReason, extractRetryAfter, transportCode, parseOutputCap, isTlsFailure, isLocalError, overRatio, NAMED_CAUSE_RE, OVERFLOW_RE, unreachableNote, unreachableIsLocal, hostScope, templateRefusalText } };
+  return { classifyApiError, REASONS, transportDetail, annotateTransport, isImageInputRefusal, isTemplateRefusal, isSafeguardsRefusal, hostScope,
+    _internals: { extractStatus, extractCode, extractMessage, classify400, pickReason, extractRetryAfter, transportCode, parseOutputCap, isTlsFailure, isLocalError, overRatio, NAMED_CAUSE_RE, OVERFLOW_RE, SAFEGUARDS_REFUSAL_RE, unreachableNote, unreachableIsLocal, hostScope, templateRefusalText } };
 });

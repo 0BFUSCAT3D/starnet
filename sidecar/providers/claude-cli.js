@@ -38,14 +38,38 @@
      -> { stream, listModels, release, persistStats, contextLimit, priceOf, supportsTools, reasoningEfforts, effortAsSent } */
 'use strict';
 (function (root, factory) {
-  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./provider.js'), require('./cache-ttl.js'), require('./cli-replay-ledger.js'), require('./tool-signature.js'), require('./effort-clamp.js'));
-  else { root.SK = root.SK || {}; (root.SK.providers = root.SK.providers || {}).claudeCli = factory(root.SK.providers.provider, root.SK.providers.cacheTtl, root.SK.providers.cliReplayLedger, root.SK.providers.toolSignature, root.SK.providers.effortClamp); }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (provider, cacheTtl, replayLedgerLib, toolSignature, effortClamp) {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./provider.js'), require('./cache-ttl.js'), require('./cli-replay-ledger.js'), require('./tool-signature.js'), require('./effort-clamp.js'), require('./errorClass.js'));
+  else { root.SK = root.SK || {}; (root.SK.providers = root.SK.providers || {}).claudeCli = factory(root.SK.providers.provider, root.SK.providers.cacheTtl, root.SK.providers.cliReplayLedger, root.SK.providers.toolSignature, root.SK.providers.effortClamp, root.SK.providers.errorClass); }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (provider, cacheTtl, replayLedgerLib, toolSignature, effortClamp, errorClass) {
   'use strict';
 
   const timeouts = provider.timeouts;
   // failopen.note — the tagged SYNC swallow (per-tag count + throttled warn): a fail-open catch must never be invisible.
   const { note: failNote } = (typeof require === 'function') ? require('../failopen.js') : { note: function (tag, e) { console.warn('[failopen] ' + tag + ':', (e && e.message) || e); } };
+  /* SAFEGUARDS REFUSAL (2026-12-06). Claude Code can end a turn with "…safeguards flagged this message… Start a new
+     session, or later messages can be flagged". The flag belongs to the CLI SESSION, and a persistent child IS one
+     session, so reusing it would keep every later turn of the run under the flag. stream() discards that child (kill +
+     drop the reference), starts a fresh one and resends the SAME turn — at most REFUSAL_RETRY_BUDGET times (errorClass
+     REASONS.cli_safeguards_refusal.retryBudget = 1), counted in a bounded for-loop, never by recursion. A refusal on the
+     retry, or one after the turn had already shown text or a call, is thrown as content_policy_blocked (final). */
+  const isSafeguardsRefusal = (errorClass && errorClass.isSafeguardsRefusal) || (() => false);
+  const REFUSAL_RETRY_BUDGET = (() => {
+    const r = errorClass && errorClass.REASONS && errorClass.REASONS.cli_safeguards_refusal;
+    const b = r && typeof r.retryBudget === 'number' ? Math.floor(r.retryBudget) : 0;
+    return Math.max(0, Math.min(1, b));   // hard ceiling of ONE resend, whatever the table says
+  })();
+  function isRefusalError(e) {
+    if (!e) return false;
+    // a credential verdict the adapter already reached (tagged 401 / 429) is never a refusal, whatever its text says
+    if (e.status === 401 || e.status === 429 || e.code === 'usage_limit_reached' || e.code === 'provider_not_configured') return false;
+    if (e.cliSafeguardsRefusal === true || e.code === 'cli_safeguards_refusal') return true;
+    try { return !!(errorClass && errorClass.classifyApiError(e).reason === 'cli_safeguards_refusal'); } catch (_) { return false; }
+  }
+  function refusalError(text) {
+    const e = new Error('Claude Code safeguards refusal: ' + String(text || 'safeguards flagged this message').slice(0, 400));
+    e.code = 'cli_safeguards_refusal'; e.cliSafeguardsRefusal = true;
+    return e;
+  }
   const DEFAULT_CONTEXT = 200000;
   /* What `claude --model` runs on a subscription sign-in — every id here was proven live 2026-09-29 (a one-line call
      each; the CLI answered on exactly that model). Named models first; the `[1m]` ids are the CLI's own 1M-context
@@ -1048,6 +1072,8 @@
       t.failureError = function (message, detail) {
         // The CLI tags a lost sign-in on its assistant line ("error":"authentication_failed"). Carry it as a 401 so
         // errorClass files it as `auth` (fail now, say why) instead of `unknown`, which the loop retries for ~105s.
+        // The CLI's own tag is checked FIRST: a tagged 401/429 that also carries the refusal text stays a credential
+        // failure (a spent subscription must rotate), never a refusal resend (QA 2026-12-06).
         if (t.apiError === 'authentication_failed') {
           const e = new Error('Claude Code is not signed in (' + String(message || 'authentication failed').slice(0, 200) + ') — press SIGN IN on the CLAUDE CODE card (Settings → PROVIDERS), then retry');
           e.status = 401; e.code = 'provider_not_configured';
@@ -1060,7 +1086,16 @@
           e.status = 429; e.code = 'usage_limit_reached';
           return e;
         }
+        // SAFEGUARDS REFUSAL: a session-scoped flag, not a sign-in or usage problem (stream() resends once on a new child)
+        if (isSafeguardsRefusal(message)) return refusalError(message);
         return new Error('Claude Code error: ' + String(message || detail || 'unknown error').slice(0, 400));
+      };
+      // the CLI tagged this turn as a sign-in or usage-limit failure: that tag outranks any refusal text in the turn
+      t.credentialTagged = function () { return t.apiError === 'authentication_failed' || t.apiError === 'rate_limit'; };
+      // did this turn end on the safeguards refusal? (closes its persistent child as 'refusal' instead of 'error')
+      t.isRefusal = function () {
+        if (t.credentialTagged()) return false;
+        return isSafeguardsRefusal(t.result && t.result.result) || isSafeguardsRefusal(t.apiError);
       };
       // The turn's end from its result line: a failure is thrown (after booking what it was billed); a success yields
       // the rest of the reply, its usage and exactly one done. `cost` overrides the line's total_cost_usd.
@@ -1068,6 +1103,9 @@
         const result = t.result;
         if (!result) {
           const tail = String(exit.stderr || '').trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 400);
+          // a child that printed the safeguards refusal and exited without a result line: the same refusal
+          // (unless the CLI tagged the turn as a sign-in / usage-limit failure: that tag wins)
+          if (!t.credentialTagged() && isSafeguardsRefusal(exit.stderr)) throw refusalError(tail);
           // A CLI THAT DOES NOT KNOW --effort: noted for this binary, so the loop's retry is started without the flag
           if (effortOn && cliKey && effortOf(req) && EFFORT_REFUSED_RE.test(String(exit.stderr || ''))) NO_EFFORT_FLAG.add(cliKey);
           throw new Error('Claude Code exited with code ' + exit.code + ' before answering' + (tail ? ': ' + tail : ''));
@@ -1093,35 +1131,107 @@
       const cmd = command();
       if (!cmd) throw notInstalled();
       cliKey = cmd.file + '\u0000' + cmd.pre.join('\u0000');
-      // The persistent child serves the agent loop (a turn that carries tools). A side call (summary, vision, wire test)
-      // or a second request while the child is mid-turn runs its own one-shot child and never touches it.
-      const persistent = persistOn && Array.isArray(req.tools) && req.tools.length > 0 && !(session && session.busy);
-      // box.turn: the turn's line reader (makeTurn), once the turn has one: what its init line said about billing.
-      // box.start: how this call was served (HOW A CALL WAS SERVED, below); box.replay: what the REPLAY LEDGER did for it.
-      const box = {};
-      const turn = persistent ? persistentStream(req, cmd, box) : oneShotStream(req, cmd, box);
       const logUsage = envOf('STARNET_CLAUDE_CLI_PERSIST_LOG') === '1';
       /* A SUBSCRIPTION CALL BILLS NOTHING PER CALL (80de2a75 review). Before this turn's first event, a subscription
          sign-in (init line apiKeySource 'none') says so as { type:'billing', perCall:false }: a Stop that cuts this
          call off mid-stream then cost nothing, so the loop never flags the run's spend as a floor or unknown. An
          API-key sign-in says nothing (its cut call IS billed). A turn that yields nothing yields no billing fact. */
       let billingSaid = false;
-      for await (const ev of turn) {
-        if (!billingSaid && box.turn && box.turn.apiKeySource === 'none') { billingSaid = true; yield { type: 'billing', perCall: false }; }
-        // the record this request left in the REPLAY LEDGER lives as long as its sign-in's cache tier: the init line says which
-        if (box.replay && box.replay.record && !box.replay.aged && box.turn && box.turn.apiKeySource != null) {
-          box.replay.aged = true;
-          try { replayLedger.setTtl(box.replay.record, box.turn.apiKeySource === 'none' ? replayLedgerLib.SUBSCRIPTION_TTL_MS : replayLedgerLib.KEY_TTL_MS); }
-          catch (e) { failNote('claudecli.replay', e); }   // the record keeps the short tier: it only replays less
+      /* SAFEGUARDS REFUSAL (top of file): a bounded loop of at most 1 + REFUSAL_RETRY_BUDGET attempts. A refused
+         attempt's usage event (the CLI can bill a refused turn) is HELD, not yielded, and folded into the next usage
+         event this call yields, so the loop (which keeps a call's last usage) books both attempts' spend. */
+      const maxAttempts = 1 + REFUSAL_RETRY_BUDGET;
+      let carried = null;   // the refused attempt's usage event, folded into the next one
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        // The persistent child serves the agent loop (a turn that carries tools). A side call (summary, vision, wire test)
+        // or a second request while the child is mid-turn runs its own one-shot child and never touches it.
+        const persistent = persistOn && Array.isArray(req.tools) && req.tools.length > 0 && !(session && session.busy);
+        // box.turn: the turn's line reader (makeTurn), once the turn has one: what its init line said about billing.
+        // box.start: how this call was served (HOW A CALL WAS SERVED, below); box.replay: what the REPLAY LEDGER did for it.
+        // box.childPid / box.session: the child this attempt rode (a refusal discards exactly that one).
+        const box = {};
+        const turn = persistent ? persistentStream(req, cmd, box) : oneShotStream(req, cmd, box);
+        let shown = false, held = null;   // shown: text or a call reached the loop; held: this attempt's latest usage
+        try {
+          for await (const ev of turn) {
+            if (!billingSaid && box.turn && box.turn.apiKeySource === 'none') { billingSaid = true; yield { type: 'billing', perCall: false }; }
+            // the record this request left in the REPLAY LEDGER lives as long as its sign-in's cache tier: the init line says which
+            if (box.replay && box.replay.record && !box.replay.aged && box.turn && box.turn.apiKeySource != null) {
+              box.replay.aged = true;
+              try { replayLedger.setTtl(box.replay.record, box.turn.apiKeySource === 'none' ? replayLedgerLib.SUBSCRIPTION_TTL_MS : replayLedgerLib.KEY_TTL_MS); }
+              catch (e) { failNote('claudecli.replay', e); }   // the record keeps the short tier: it only replays less
+            }
+            if (ev && ev.type === 'usage' && ev.usage) {
+              if (box.start) ev.cli = servedFacts(box);
+              // the diagnostics switch also prints each turn's usage: what the prompt cache did (read vs written) per turn
+              if (logUsage) {
+                const u = ev.usage, d = u.prompt_tokens_details || {};
+                plog('usage ' + (persistent ? 'persistent' : 'one-shot') + ': in=' + u.prompt_tokens + ' cache_read=' + (d.cached_tokens || 0) + ' cache_write=' + (d.cache_creation_tokens || 0) + ' out=' + u.completion_tokens + (u.subscription ? ' subscription' : ''));
+              }
+              held = ev;   // yielded before the next non-usage event, or at the end (a refusal keeps it for the retry)
+              continue;
+            }
+            if (held) { yield foldUsage(carried, held); carried = null; held = null; }
+            if (ev && (ev.type === 'text' || ev.type === 'tool_start' || ev.type === 'tool_args' || ev.type === 'reasoning')) shown = true;
+            yield ev;
+          }
+          if (held) { yield foldUsage(carried, held); carried = null; held = null; }
+          return;
+        } catch (e) {
+          if (!isRefusalError(e)) { if (held) yield foldUsage(carried, held); throw e; }
+          carried = held ? foldUsage(carried, held) : carried;
+          discardRefused(box);   // the flagged session is never reused, whatever happens next
+          if (req.signal && req.signal.aborted) { if (carried) yield carried; return; }
+          if (shown || attempt >= maxAttempts) {
+            if (carried) yield carried;
+            const blocked = new Error('Claude Code refused this message' + (attempt > 1 ? ' again on a fresh session' : ' after part of the reply had streamed')
+              + ' (content policy): ' + String((e && e.message) || '').replace(/^Claude Code safeguards refusal:\s*/, '').slice(0, 400));
+            blocked.code = 'content_policy_blocked'; blocked.cliRefusalAttempts = attempt;
+            throw blocked;
+          }
+          noteRefusalRetry(req, attempt, box);
         }
-        if (ev && ev.type === 'usage' && ev.usage && box.start) ev.cli = servedFacts(box);
-        // the diagnostics switch also prints each turn's usage: what the prompt cache did (read vs written) per turn
-        if (logUsage && ev && ev.type === 'usage' && ev.usage) {
-          const u = ev.usage, d = u.prompt_tokens_details || {};
-          plog('usage ' + (persistent ? 'persistent' : 'one-shot') + ': in=' + u.prompt_tokens + ' cache_read=' + (d.cached_tokens || 0) + ' cache_write=' + (d.cache_creation_tokens || 0) + ' out=' + u.completion_tokens + (u.subscription ? ' subscription' : ''));
-        }
-        yield ev;
       }
+    }
+
+    // Fold a refused attempt's usage into the next one, so the loop's one usage per call carries both.
+    function foldUsage(a, b) {
+      if (!a) return b;
+      if (!b) return a;
+      const ua = a.usage || {}, ub = b.usage || {};
+      const n = (x, y) => (Number(x) || 0) + (Number(y) || 0);
+      const da = ua.prompt_tokens_details || {}, db = ub.prompt_tokens_details || {};
+      const details = Object.assign({}, db, { cached_tokens: n(da.cached_tokens, db.cached_tokens), cache_creation_tokens: n(da.cache_creation_tokens, db.cache_creation_tokens) });
+      if (da.cache_creation || db.cache_creation) {
+        const split = {};
+        for (const src of [da.cache_creation || {}, db.cache_creation || {}]) for (const k of Object.keys(src)) split[k] = n(split[k], src[k]);
+        details.cache_creation = split;
+      }
+      const ca = Number(ua.cost), cb = Number(ub.cost);
+      const cost = (ua.cost === undefined && ub.cost === undefined) ? undefined : (isFinite(ca) && isFinite(cb) ? ca + cb : undefined);   // one unknown = unknown
+      const usage = Object.assign({}, ub, {
+        prompt_tokens: n(ua.prompt_tokens, ub.prompt_tokens), completion_tokens: n(ua.completion_tokens, ub.completion_tokens),
+        total_tokens: n(ua.total_tokens, ub.total_tokens), reasoning_tokens: n(ua.reasoning_tokens, ub.reasoning_tokens),
+        prompt_tokens_details: details, cost, subscription: (ua.subscription || ub.subscription) || undefined
+      });
+      return Object.assign({}, b, { usage });
+    }
+    // The refused child goes now: killed (whole tree) and dropped, so no later turn of this run can ride it.
+    function discardRefused(box) {
+      const s = box && box.session;
+      if (!s) return;   // a one-shot child is already ended by its own turn's finally
+      closeSession(s, 'refusal', true);
+      if (session === s) session = null;
+    }
+    /* THE RETRY ON THE RECORD. claude-cli.js has no run emitter; its diagnostics are the failopen tally (per-tag count +
+       redacted warn: /api/diagnostics `swallowed`, station.inspect), persistStats() and the STARNET_CLAUDE_CLI_PERSIST_LOG
+       line. The retry goes to all three as { type:'provider_refusal_retry', runId, attempt, oldPid }. */
+    function noteRefusalRetry(req, attempt, box) {
+      const rec = { type: 'provider_refusal_retry', runId: req.runId == null ? '' : String(req.runId), attempt, oldPid: box && box.childPid != null ? box.childPid : null };
+      const list = stats.refusalRetries || (stats.refusalRetries = []);
+      list.push(rec); while (list.length > 16) list.shift();
+      failNote('claudecli.provider_refusal_retry', new Error(JSON.stringify(rec)));
+      plog('safeguards refusal on child ' + rec.oldPid + ': discarded; retrying the same turn on a fresh child (attempt ' + (attempt + 1) + ')');
     }
 
     // ONE-SHOT: one `claude -p` child for one turn (STARNET_CLAUDE_CLI_PERSIST=0 runs every turn this way).
@@ -1162,6 +1272,7 @@
         throw notInstalled();
       }
       LIVE.set(child, prompt.system ? () => removeFile(sysFile) : null); hookExit();
+      if (box) box.childPid = child.pid;
       if (req.signal && typeof req.signal.addEventListener === 'function') req.signal.addEventListener('abort', onAbort, { once: true });
       armIdle();
       let lineBuf = '';
@@ -1535,6 +1646,7 @@
 
       const turn = ++seq;
       const T = makeTurn(req, turn);
+      if (box) { box.session = s; box.childPid = s.child && s.child.pid; }
       T.apiKeySource = s.apiKeySource;   // init is session-scoped, not repeated for every user turn
       if (s.servedModel) T.servedModel = s.servedModel;   // …and so is the model it named (each message_start may name it again)
       if (box) box.turn = T;
@@ -1631,13 +1743,13 @@
           if (ended && (ended.is_error || (ended.subtype && ended.subtype !== 'success'))) {
             T.result = ended;
             const cost = costOf(s, ended);
-            settle(); closeSession(s, 'error');
+            settle(); closeSession(s, T.isRefusal() ? 'refusal' : 'error');
             // Calls have already streamed. Reuse only the existing failure/usage settlement, never their deltas.
             yield* T.finish({ code: s.exitCode, stderr: s.stderr }, cost);
             return;
           }
           if (T.apiError) {
-            settle(); closeSession(s, 'error');
+            settle(); closeSession(s, T.isRefusal() ? 'refusal' : 'error');
             // No terminal result proves billed cost here. Retain the same explicitly estimated partial
             // accounting used for an interrupted tool turn, then surface the observed auth/quota failure.
             yield T.stopChunks(req.model)[0];
@@ -1672,7 +1784,7 @@
         if (!result) { settle(); closeSession(s, 'exit'); yield* T.finish({ code: s.exitCode, stderr: s.stderr }); return; }
         const cost = costOf(s, result);
         const ok = !result.is_error && (!result.subtype || result.subtype === 'success');
-        if (!ok) { settle(); closeSession(s, 'error'); yield* T.finish({ code: s.exitCode, stderr: s.stderr }, cost); return; }
+        if (!ok) { settle(); closeSession(s, T.isRefusal() ? 'refusal' : 'error'); yield* T.finish({ code: s.exitCode, stderr: s.stderr }, cost); return; }
         const out = Array.from(T.finish({ code: s.exitCode, stderr: s.stderr }, cost));   // the reply's tail, usage, done
         settle();
         if (!T.compacted && String(result.result == null ? '' : result.result).trim() === T.raw.trim()) { parkSession(s, sp.rest, T, req); clean = true; }

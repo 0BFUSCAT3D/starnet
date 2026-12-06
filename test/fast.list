@@ -203,6 +203,8 @@ test/claude-cli-persist-loop.test.js
 test/claude-cli-cache-keepers.test.js
 test/claude-cli-replay-ledger.test.js
 test/claude-cli-lifecycle.test.js
+test/claude-cli-refusal-retry.test.js
+test/claude-cli-refusal-retry.adversarial.test.js
 test/provider-accounts.test.js
 test/signin-accounts.invariant.test.js
 test/signin-error-names-account.test.js
