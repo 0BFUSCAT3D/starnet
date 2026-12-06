@@ -23,6 +23,7 @@ const POLICY = Object.freeze({
   entryTaint: { wired: ["trigger", "handoff"], off: "Only payload-triggered and handed-off jobs carry this entry taint." },
   entryUntrusted: { wired: ["trigger", "handoff"], off: "Only handoff/trigger jobs inherit an explicit entry verdict." },
   expandAttachments: { wired: ["telegram", "telegram-bot", "dev"], off: "This transport has no supported attachment ingestion path." },
+  fastLaneAgent: { wired: ["telegram"], off: "Only the station Telegram hub offers the opt-in fast lane; bound bots and one-job hubs keep their own agent." },
   fetchMedia: { wired: ["telegram", "telegram-bot", "dev"], off: "This transport has no supported media ingestion path." },
   getTag: { wired: ["telegram", "telegram-bot", "discord", "slack", "matrix", "signal", "dev", "sample", "trigger", "handoff"], off: "This hub kind has no caller for this dependency." },
   groundedFor: { wired: ["telegram", "telegram-bot", "dev"], off: "This hub does not offer a task clarification keyboard." },

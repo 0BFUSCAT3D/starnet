@@ -118,6 +118,7 @@ const MANIFEST = {
       persona: 'a fixed persona', classify: 'every message is a task', redact: 'identity', emit: 'records channel.delivery events',
       briefFor: 'no brief', groundedFor: 'none', resolveAgent: 'no floor plan', lineRunner: 'no work line',
       lineOriginFor: 'no line', intakeReceiptFor: 'no floor binding or durable line intake in this delivery simulation', getTag: 'no tag', resolveStation: 'office default', stageBriefFor: 'no brief', roster: 'empty', setModel: 'refused',
+      fastLaneAgent: 'off: the env and saved key are unset, so routing is the default (test/telegram-fast-lane.test.js drives it on)',
       modelCatalog: 'empty', fetchMedia: 'no media', transcribe: 'no media', saveAttachment: 'no media', expandAttachments: 'identity'
     }
   },
@@ -132,7 +133,7 @@ const MANIFEST = {
 // the agent bot's bags (startTelegramBot) carry the same delivery seams under the same names; its hub answers no roster
 // commands; its live bound entry and every later target now have explicit configuration resolvers.
 MANIFEST.botHub = { real: MANIFEST.stationHub.real.slice(), stub: Object.assign({}, MANIFEST.stationHub.stub, { resolveRunConfig: 'a configured provider' }) };
-for (const k of ['roster', 'setModel', 'modelCatalog']) delete MANIFEST.botHub.stub[k];
+for (const k of ['roster', 'setModel', 'modelCatalog', 'fastLaneAgent']) delete MANIFEST.botHub.stub[k];
 MANIFEST.botAdapter = { real: MANIFEST.stationAdapter.real.slice(), stub: Object.assign({}, MANIFEST.stationAdapter.stub) };
 
 function productionBags() {

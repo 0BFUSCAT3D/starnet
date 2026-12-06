@@ -24,7 +24,7 @@ const Scrub = require('../sidecar/host-path-scrub.js');
 
 const KINDS = ['telegram', 'telegram-bot', 'discord', 'slack', 'matrix', 'signal'];
 const FUNCTIONS = ['runWireEnv', 'runWireFor', 'channelRunConfigFor', 'stationHubRunConfig',
-  'channelHubSecrets', 'makeHubDeps', 'makeAdapterOpts', 'startTelegram', 'stopTelegram',
+  'channelHubSecrets', 'makeHubDeps', 'makeAdapterOpts', 'telegramFastLaneAgent', 'startTelegram', 'stopTelegram',
   'telegramBotRecords', 'makeBotScopedStore', 'startTelegramBot', 'stopTelegramBot',
   'startDiscord', 'stopDiscord', 'channelPersona', 'startGenericChannel', 'stopGenericChannel', 'stopChannel',
   'channelOwnerCardFree'];   // final review #1: makeHubDeps hands each hub the host's card-free verdict for an owner's DM

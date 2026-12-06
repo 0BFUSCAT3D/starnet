@@ -23,6 +23,23 @@ for (const kind of Factory.KINDS) {
 A.throws(() => Factory.makeHubDeps('telegram', { futureOption: true }, {}), 'new unclassified common option is refused');
 A.throws(() => Factory.makeHubDeps('telegram', { constructor: true }, {}), 'prototype names are not declared hub dependencies');
 A.throws(() => Factory.makeHubDeps('discord', {}, { ownerSurface: true }), 'registry conversation cannot acquire local owner authority');
+// fastLaneAgent: wired only for the station Telegram hub. Other kinds drop it from common
+// (the factory's normal off behaviour) and refuse it as an explicit override.
+{
+  const fakeHistory = Object.fromEntries(['context','streamFor','replay','count','observe','rotate','deliver'].map(n => [n, () => {}]));
+  const required = { history: fakeHistory, resolveEntryRunConfig: () => ({}), resolveRunConfig: () => ({}) };
+  const lane = () => 'x';
+  let tg = null;
+  A.ok((() => { try { tg = Factory.makeHubDeps('telegram', Object.assign({ fastLaneAgent: lane }, required), {}); return true; } catch { return false; } })(), 'telegram accepts fastLaneAgent without throwing');
+  A.eq(tg && tg.fastLaneAgent, lane, 'telegram hub deps carry fastLaneAgent');
+  A.eq(Factory.manifest('telegram').fastLaneAgent.mode, 'wired', 'telegram manifest wires fastLaneAgent');
+  for (const kind of ['telegram-bot', 'discord']) {
+    A.eq(Factory.manifest(kind).fastLaneAgent.mode, 'off', kind + ': manifest turns fastLaneAgent off');
+    const deps = Factory.makeHubDeps(kind, Object.assign({ fastLaneAgent: lane }, required), {});
+    A.ok(!Object.prototype.hasOwnProperty.call(deps, 'fastLaneAgent'), kind + ': common fastLaneAgent is dropped');
+    A.throws(() => Factory.makeHubDeps(kind, required, { fastLaneAgent: lane }), kind + ': fastLaneAgent override is refused');
+  }
+}
 const adapterOptions = new Set();
 for (const kind of ['adapter','telegram','discord','slack','matrix','signal']) {
   const text = fs.readFileSync(path.join(__dirname,'../sidecar/channels',kind + '.js'),'utf8');
