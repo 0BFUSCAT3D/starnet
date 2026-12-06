@@ -214,7 +214,7 @@ const sliceOr = (header, max) => { try { const b = A.fnBody(SRC, header); return
   A.ok(/trigger === 'schedule'/.test(hop) && /asUnattended\(sc\.origin, sc\.ref, \(\) => runOnce\(o\), sc\.start\)/.test(hop) && /LineRunner\.makeLineRunner\(\{ chain: chainRunner, runOnce: lineHopRun,/.test(SRC),
     'a work-line hop of a scheduled fire re-enters the scope its fire recorded (a Run Now, channel or step-test hop does not)');
   // B1: RESUME is a re-arm of a posture that turns unattended work on, never any posture write that asks resumeHalt
-  A.ok(/if \(resumeRequested && \(commanderPosture\.summary\(\) \|\| \{\}\)\.actsUnattended === true\) railResumed = resumeUnattendedRail\(\)/.test(sliceOr('async function handleAutonomyPosture(', 14000)),
+  A.ok(/if \(\(resumeRequested \|\| railOnlyRequested\) && \(commanderPosture\.summary\(\) \|\| \{\}\)\.actsUnattended === true\) railResumed = resumeUnattendedRail\(\)/.test(sliceOr('async function handleAutonomyPosture(', 14000)),
     'RESUME lifts the rail only on a posture that turns unattended work on (SMALL JOBS or FREE): WAIT, SUGGEST and CHECK WITH ME resume nothing');
   // B2: run_now asked from a person's own run marks its fire as theirs (no unattended start is running around the call)
   const rtr = SRC.indexOf('triggerRoutine: async (id) => {'), trig = rtr >= 0 ? SRC.slice(rtr, rtr + 600) : '';

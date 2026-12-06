@@ -80,6 +80,7 @@ A.ok(/unknown station change/.test(cardFor({ action: 'nope' })), 'an unknown act
   const post = s.routes.find(x => x.method === 'POST');
   A.eq(post.url, '/api/autonomy/posture', 'the dial goes to the autonomy route');
   A.eq(post.body.resumeHalt, false, '⛔ the dial never lifts an E-STOP');
+  A.eq(post.body.resumeRail, true, 'the dial re-arms the unattended rail only (the route refuses it while an E-STOP stands)');
   A.eq(JSON.stringify(post.body.posture), JSON.stringify({ initiative: 'leash', reach: 'sandbox', leashPerDay: 3 }), 'one axis changes; the others are read back first');
 }
 {
