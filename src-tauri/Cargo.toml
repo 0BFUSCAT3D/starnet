@@ -1,6 +1,6 @@
 [package]
 name = "skynet-desktop"
-version = "0.15.6"
+version = "0.15.7"
 description = "StarNet native desktop shell for the gamified AI-agent harness"
 authors = ["StarNet"]
 edition = "2021"
