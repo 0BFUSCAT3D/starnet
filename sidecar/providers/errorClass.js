@@ -555,7 +555,9 @@
        file it as a final content_policy_blocked). An error the adapter already stamped content_policy_blocked (the
        refusal came back on the fresh child too) keeps that verdict: it is never retried a second time. */
     const lcode = String(code || '').toLowerCase();
-    if (lcode !== 'content_policy_blocked' && (lcode === 'cli_safeguards_refusal' || (!transportStatus && SAFEGUARDS_REFUSAL_RE.test(low)))) return 'cli_safeguards_refusal';
+    // a sign-in (401) or usage-limit verdict is never re-read as the refusal from its text (QA 2026-12-06)
+    const credentialVerdict = status === 401 || lcode === 'usage_limit_reached' || lcode === 'provider_not_configured';
+    if (lcode !== 'content_policy_blocked' && (lcode === 'cli_safeguards_refusal' || (!transportStatus && !credentialVerdict && SAFEGUARDS_REFUSAL_RE.test(low)))) return 'cli_safeguards_refusal';
     if (!transportStatus && /content[ _]?policy|moderation|flagged|safety|content_filter/.test(low)) return 'content_policy_blocked';
     // 1a. an image sent to a model that cannot see it: whatever status carried it (OpenRouter 404, a vendor 400),
     //     the same request is refused again — never a malformed request to fold or a key to rotate

@@ -60,6 +60,8 @@
   })();
   function isRefusalError(e) {
     if (!e) return false;
+    // a credential verdict the adapter already reached (tagged 401 / 429) is never a refusal, whatever its text says
+    if (e.status === 401 || e.status === 429 || e.code === 'usage_limit_reached' || e.code === 'provider_not_configured') return false;
     if (e.cliSafeguardsRefusal === true || e.code === 'cli_safeguards_refusal') return true;
     try { return !!(errorClass && errorClass.classifyApiError(e).reason === 'cli_safeguards_refusal'); } catch (_) { return false; }
   }
@@ -1068,10 +1070,10 @@
       // `detail` (the result line's subtype) names only a GENERIC failure: a tagged auth / usage-limit failure with an empty
       // `result` keeps its plain words, never an internal string such as error_during_execution (review 2026-10-13)
       t.failureError = function (message, detail) {
-        // SAFEGUARDS REFUSAL: a session-scoped flag, not a sign-in or usage problem (stream() resends once on a new child)
-        if (isSafeguardsRefusal(message)) return refusalError(message);
         // The CLI tags a lost sign-in on its assistant line ("error":"authentication_failed"). Carry it as a 401 so
         // errorClass files it as `auth` (fail now, say why) instead of `unknown`, which the loop retries for ~105s.
+        // The CLI's own tag is checked FIRST: a tagged 401/429 that also carries the refusal text stays a credential
+        // failure (a spent subscription must rotate), never a refusal resend (QA 2026-12-06).
         if (t.apiError === 'authentication_failed') {
           const e = new Error('Claude Code is not signed in (' + String(message || 'authentication failed').slice(0, 200) + ') — press SIGN IN on the CLAUDE CODE card (Settings → PROVIDERS), then retry');
           e.status = 401; e.code = 'provider_not_configured';
@@ -1084,10 +1086,17 @@
           e.status = 429; e.code = 'usage_limit_reached';
           return e;
         }
+        // SAFEGUARDS REFUSAL: a session-scoped flag, not a sign-in or usage problem (stream() resends once on a new child)
+        if (isSafeguardsRefusal(message)) return refusalError(message);
         return new Error('Claude Code error: ' + String(message || detail || 'unknown error').slice(0, 400));
       };
+      // the CLI tagged this turn as a sign-in or usage-limit failure: that tag outranks any refusal text in the turn
+      t.credentialTagged = function () { return t.apiError === 'authentication_failed' || t.apiError === 'rate_limit'; };
       // did this turn end on the safeguards refusal? (closes its persistent child as 'refusal' instead of 'error')
-      t.isRefusal = function () { return isSafeguardsRefusal(t.result && t.result.result) || isSafeguardsRefusal(t.apiError); };
+      t.isRefusal = function () {
+        if (t.credentialTagged()) return false;
+        return isSafeguardsRefusal(t.result && t.result.result) || isSafeguardsRefusal(t.apiError);
+      };
       // The turn's end from its result line: a failure is thrown (after booking what it was billed); a success yields
       // the rest of the reply, its usage and exactly one done. `cost` overrides the line's total_cost_usd.
       t.finish = function* (exit, cost) {
@@ -1095,7 +1104,8 @@
         if (!result) {
           const tail = String(exit.stderr || '').trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 400);
           // a child that printed the safeguards refusal and exited without a result line: the same refusal
-          if (isSafeguardsRefusal(exit.stderr)) throw refusalError(tail);
+          // (unless the CLI tagged the turn as a sign-in / usage-limit failure: that tag wins)
+          if (!t.credentialTagged() && isSafeguardsRefusal(exit.stderr)) throw refusalError(tail);
           // A CLI THAT DOES NOT KNOW --effort: noted for this binary, so the loop's retry is started without the flag
           if (effortOn && cliKey && effortOf(req) && EFFORT_REFUSED_RE.test(String(exit.stderr || ''))) NO_EFFORT_FLAG.add(cliKey);
           throw new Error('Claude Code exited with code ' + exit.code + ' before answering' + (tail ? ': ' + tail : ''));
