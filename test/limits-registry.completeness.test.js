@@ -11,8 +11,8 @@ const aux = require('../sidecar/auxgovernor.js');
 const domain = require('../sidecar/domain-task.js');
 const ledger = require('../sidecar/ledger.js');
 const defaults = { maxIters: 0, maxConcurrentAgents: 0, consentTimeoutMs: 120000, cronTickMs: 60000,
-  maxSubscriptionTokens: 2000000, maxUnpricedTokens: 2000000 };
-assert.deepEqual(R.keys('runtime'), Object.keys(defaults), 'existing six editable runtime limits, no hidden extra editor');
+  maxSubscriptionTokens: 2000000, unattendedRailTokens: 0, maxUnpricedTokens: 2000000 };
+assert.deepEqual(R.keys('runtime'), Object.keys(defaults), 'seven editable runtime limits, no hidden extra editor');
 for (const [key, value] of Object.entries(defaults)) assert.equal(R.BY_KEY[key].def, value, key + ': shipped default unchanged');
 assert.deepEqual(R.keys('spending'), budget.KEYS, 'spending validator remains the owner of cap names');
 for (const key of budget.KEYS) assert.equal(R.BY_KEY[key].def, budget.shippedDefaults()[key]);
@@ -38,12 +38,17 @@ assert.deepEqual(saved, Object.fromEntries(Object.keys(defaults).map(k => [k, 70
 assert.equal(R.resolve('maxToolBytes', () => null, { maxToolBytes: 9 }), 120000, 'dead saved tool-output setting is explicitly env-only');
 for (const d of R.definitions('runtime')) {
   assert.equal(R.resolve(d.key, () => null, saved), 7000, d.key + ': saved beats default');
-  assert.equal(R.resolve(d.key, k => k === d.env ? '0' : null, saved), 0, d.key + ': explicit env zero wins');
+  if (d.settingWins) assert.equal(R.resolve(d.key, k => k === d.env ? '0' : null, saved), 7000, d.key + ': explicit setting beats env');
+  else assert.equal(R.resolve(d.key, k => k === d.env ? '0' : null, saved), 0, d.key + ': explicit env zero wins');
   assert.equal(R.resolve(d.key, () => '-1', saved), 7000, d.key + ': invalid env does not hide saved value');
   assert.equal(R.resolve(d.key, () => ' ', {}), d.def, d.key + ': blank env keeps shipped default');
 }
 assert.match(R.applyMessage(['maxSubscriptionTokens', 'maxIters']), /SIGN-IN TOKEN CEILING: next run; MAX ITERATIONS: restart/);
 assert.match(R.applyMessage([]), /No runtime limits changed/);
+assert.deepEqual(R.ROWS.filter(r => r.settingWins).map(r => r.key), ['unattendedRailTokens'], 'only the unattended rail lets its saved setting outrank env');
+assert.equal(R.resolve('unattendedRailTokens', () => null, {}), 0, 'unattended rail: default 0 = off');
+assert.equal(R.resolve('unattendedRailTokens', k => k === 'UNATTENDED_RAIL_TOKENS' ? '5000000' : null, {}), 5000000, 'unattended rail: env beats default');
+assert.equal(R.resolve('unattendedRailTokens', k => k === 'UNATTENDED_RAIL_TOKENS' ? '5000000' : null, { unattendedRailTokens: 0 }), 0, 'unattended rail: explicit setting 0 beats env');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const host = require('./helpers/source.js').readSidecarSource(), ui = read('frontend/app/stationui.js'), tool = read('sidecar/tools/builtin/station-control.js');
 assert.match(host, /const parseKnobs = limitsRegistry\.parseKnobs;/, 'host boot reader uses inventory parser');

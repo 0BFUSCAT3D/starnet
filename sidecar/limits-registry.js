@@ -23,6 +23,9 @@
     row('consentTimeoutMs', 'runtime', 120000, { env: 'CONSENT_TIMEOUT_MS', min: 5000, max: 600000, step: 1000, unit: 'ms', label: 'CONSENT TIMEOUT', hint: 'How long an unanswered approval card waits before declining. A visible card has an extended deadline.', editable: true, where: APP, zero: null }),
     row('cronTickMs', 'runtime', 60000, { env: 'CRON_TICK_MS', min: 5000, max: 600000, step: 1000, unit: 'ms', label: 'ROUTINE TICK', hint: 'How often the scheduler checks for due routines.', editable: true, where: APP, zero: null }),
     row('maxSubscriptionTokens', 'runtime', 2000000, { env: 'MAX_SUBSCRIPTION_TOKENS', max: 100000000, step: 100000, unit: 'tokens/run', label: 'SIGN-IN TOKEN CEILING', hint: 'Tokens one run, with the workers it starts, may use on a sign-in plan: ChatGPT, Grok, Kimi or a Claude subscription. A run stops before a call that would pass it, except its first call, which always goes out; a longer answer than any so far can still go over. Cache re-reads count 1/10. 0 = no ceiling.', applies: 'next-run', editable: true, where: APP, payers: policyPayers('signInTokenCeiling') }),
+    // unattendedRailTokens: the one runtime knob whose saved value outranks its env var
+    // (precedence: explicit setting > STARNET_/SKYNET_UNATTENDED_RAIL_TOKENS > default 0 = off); enforced in sidecar/unattended-admission.js
+    row('unattendedRailTokens', 'runtime', 0, { env: 'UNATTENDED_RAIL_TOKENS', max: 1e12, step: 100000, unit: 'weighted tokens/24h', label: 'UNATTENDED TOKEN RAIL', hint: 'Weighted sign-in tokens unattended work (routines, night shift, loops, triggers) may use in a rolling 24 h before unattended starts pause. A person\'s own runs never count or pause. 0 = off (default).', editable: true, where: APP, settingWins: true, module: 'sidecar/unattended-admission.js', payers: policyPayers('signInTokenCeiling') }),
     row('maxUnpricedTokens', 'runtime', 2000000, { env: 'MAX_UNPRICED_TOKENS', max: 100000000, step: 100000, unit: 'tokens/run', label: 'UNPRICED MODEL TOKEN CEILING', hint: 'Tokens one run may use on a model StarNet cannot price. 0 = no ceiling.', applies: 'next-run', editable: true, where: APP, payers: policyPayers('unpricedTokenCeiling') }),
     ...budgetCaps.KEYS.map(key => row(key, 'spending', budgetCaps.shippedDefaults()[key], { env: { perRun: 'BUDGET_PER_RUN', perAgent: 'BUDGET_PER_AGENT', perDay: 'BUDGET_PER_DAY', global: 'BUDGET_GLOBAL' }[key], max: budgetCaps.CAP_MAX, step: 0.01, unit: 'USD',
       label: { perRun: 'PER RUN', perAgent: 'PER AGENT', perDay: 'PER DAY', global: 'ALL TIME' }[key],
@@ -60,15 +63,16 @@
   function envLocked(env, suffix) { const e = suffix ? env(suffix) : null; return e != null && String(e).trim() !== '' && Number(e) >= 0; }
   function resolve(key, env, saved) {
     const d = BY_KEY[key];
-    if (envLocked(env, d.env)) return Math.floor(Number(env(d.env)));
     const v = d.editable && saved && saved[key];
+    if (d.settingWins && typeof v === 'number' && v >= 0) return v;
+    if (envLocked(env, d.env)) return Math.floor(Number(env(d.env)));
     return typeof v === 'number' && v >= 0 ? v : d.def;
   }
   function caps(env, saved) { return Object.fromEntries(['maxIters', 'maxRepeat', 'toolTimeoutMs', 'maxToolBytes', 'maxUnpricedTokens', 'maxSubscriptionTokens'].map(k => [k, resolve(k, env, saved)])); }
   function runtimeStatus(env, saved, active, ackMs) {
     const fields = {};
     for (const d of definitions('runtime')) fields[d.key] = { effective: resolve(d.key, env, saved), default: d.def,
-      saved: typeof saved[d.key] === 'number' ? saved[d.key] : null, envLocked: envLocked(env, d.env), min: d.min, max: d.max,
+      saved: typeof saved[d.key] === 'number' ? saved[d.key] : null, envLocked: !(d.settingWins && typeof saved[d.key] === 'number') && envLocked(env, d.env), min: d.min, max: d.max,
       live: active[d.key], applies: d.applies };
     fields.consentTimeoutMs.liveAckMs = ackMs;
     return { fields, definitions: definitions('runtime') };
@@ -90,7 +94,7 @@
       if (d.group === 'runtime') {
         value = o.active && o.active[d.key]; next = resolve(d.key, env, o.runtimeSaved || {});
         const activeSaved = d.applies === 'restart' ? (o.runtimeBootSaved || {}) : (o.runtimeSaved || {});
-        source = envLocked(env, d.env) ? 'env' : typeof activeSaved[d.key] === 'number' ? 'saved' : 'default';
+        source = d.settingWins && typeof activeSaved[d.key] === 'number' ? 'saved' : envLocked(env, d.env) ? 'env' : typeof activeSaved[d.key] === 'number' ? 'saved' : 'default';
       } else if (d.group === 'spending') {
         value = o.budget && o.budget[d.key];
         source = typeof (o.budgetSaved || {})[d.key] === 'number' ? 'saved' : envLocked(env, d.env) ? 'env' : 'default';
