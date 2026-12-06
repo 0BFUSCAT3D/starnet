@@ -6,9 +6,10 @@ Branch: `dev/telegram-fast-lane` (code commit `beddf0a3387e99a6f7e982f8ac03afab6
 
 Opt-in, per-channel agent binding. When a fast-lane agent is set, every inbound Telegram turn on the station hub is addressed to that agent instead of the channel's default agent (`agent`, Dumbledore). Unset means behaviour is unchanged. Channel runs also carry interactive workspace-lease priority.
 
-### Why binding and not priority alone
+## Why not the alternatives
 
-Interactive priority only reorders the *waiters* in a lease queue. It never preempts the holder. If a Dumbledore routine holds Dumbledore's workspace lease for 24 minutes, a priority-tagged chat turn for the same agent is first in line, but it still waits until that routine releases (or it times out with "workspace busy"). Binding Telegram to a different agent gives the turn a separate lease and a separate stream, so the long holder is not in its path at all. Priority is kept as a second layer: it still helps when the bound agent itself has a queue, and it helps unbound chats when Dumbledore's lease is contended but not held for long.
+- **(b) Priority-only lease queueing.** Rejected. Interactive priority only reorders the *waiters* in a lease queue; it cannot preempt a holder already running. If a Dumbledore routine holds Dumbledore's workspace lease for 24 minutes, a priority-tagged chat turn for the same agent is first in line but still waits for that release (or times out with "workspace busy"). Binding Telegram to a different agent gives the turn a separate lease and stream, so the long holder is not in its path. Priority is kept as a second layer for queues on the bound agent and for briefly contended unbound chats.
+- **(c) Acknowledge-and-delegate in the hub.** Rejected. Having the hub acknowledge the message and hand it to another agent itself is a much larger change, and it would add a second routing path beside the floor's `resolveAgent`. The chosen design reuses the existing addressed-agent path instead.
 
 ## Serialization points
 
