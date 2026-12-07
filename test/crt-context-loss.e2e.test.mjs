@@ -13,9 +13,9 @@ import { materializeSeedWorkspace, bootSeededSidecar, waitUp, waitDevReady } fro
 
 const failures = [];
 
-// Resolve Chrome BEFORE booting anything: a missing browser must not orphan a seeded sidecar. This gate never
-// auto-discovers a browser (agent task processes may not launch one); with no STARNET_CHROME / SKYNET_CHROME
-// pointing at a binary it skips loudly and exits 0, the same convention as comms-owner.e2e.
+// Resolve Chrome BEFORE booting anything: a missing browser must not orphan a seeded sidecar. findChrome()
+// tries STARNET_CHROME / SKYNET_CHROME, then only fixed Windows paths (macOS is never auto-discovered, since agent
+// task processes may not launch a browser); if none exists this gate skips loudly and exits 0, as comms-owner.e2e does.
 let chromePath = null;
 try { chromePath = findChrome(); } catch (_) { chromePath = null; }
 if (!chromePath) {

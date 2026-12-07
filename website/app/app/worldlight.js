@@ -662,12 +662,15 @@ const WorldLight = (() => {
       if (!interiorPath && hasInteriorMask()) {
         // Reuse an existing frame surface during the static build. No extra
         // station-sized canvas is needed for REFIT's chunked silhouette union.
+        // The stencil is OPAQUE and `inside` rides globalAlpha on the composite,
+        // exactly as the path branch fills. A translucent intermediate would be
+        // stored premultiplied at 8 bits and land 1 LSB off the exact path on GPU.
         const floor = reset(frameDark); floor.save(); clipDeckFootprint(floor);
         paintFloorMask(floor); floor.restore(); floor.globalCompositeOperation = 'source-in';
-        floor.fillStyle = 'rgba(5,9,22,' + inside + ')'; floor.fillRect(0, 0, width, height);
-        d.drawImage(frameDark, 0, 0, width, height);
+        floor.fillStyle = 'rgb(5,9,22)'; floor.fillRect(0, 0, width, height);
+        d.save(); d.globalAlpha = inside; d.drawImage(frameDark, 0, 0, width, height); d.restore();
       } else {
-        d.save(); clipDeckFootprint(d); clipFloor(d); d.fillStyle = 'rgba(5,9,22,' + inside + ')';
+        d.save(); clipDeckFootprint(d); clipFloor(d); d.fillStyle = 'rgb(5,9,22)'; d.globalAlpha = inside;
         d.fillRect(0, 0, width, height); d.restore();
       }
       // cut > 1 opens a pool further; fill lamps arrive at ~.42 and left a third of
