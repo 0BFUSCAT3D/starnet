@@ -194,7 +194,8 @@ const doc = { activeElement: null, hidden: false };
 const dataset = attrs => Object.fromEntries([...attrs.matchAll(/data-([a-z-]+)="([^"]*)"/g)].map(m => [m[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase()), m[2]]));
 const ROOM = 440;                      // the section's cap at a tall rail: min(48%, 440px)
 const HEAD = 33, MORE = 38;
-let fitRuns = 0;                       // how many times fitRows set a row's hidden flag (it sets every row's, every run)
+let fitRuns = 0;                       // how many times fitRows read a row's hidden flag (it reads every row's, every run;
+                                       // since perf/style-recalc it WRITES one only when the flag really changes)
 function rowHeight(kind, text, labels, first) {
   const lines = /^(approval|question|build|failed|routine)$/.test(kind) ? 1 : linesOf(text);
   const textBlock = NAME_LINE + rowGap + lines * Math.round(fontPx * lineH);
@@ -226,7 +227,7 @@ const host = { hidden: false, rows: [], secs: [], buttons: [], more: null, liste
         let hidden = false;
         const labels = [...inner.matchAll(/class="ny-key\b[^"]*"[^>]*>([^<]*)</g)].map(k => k[1]);
         const row = { kind, dataset: dataset(m[2]), text, labels, face: /class="ny-face"/.test(inner), caret: /class="ny-go"/.test(inner), querySelector: sel => sel === '.ny-age' ? ageEl : null,
-          get hidden() { return hidden; }, set hidden(v) { fitRuns++; hidden = !!v; },
+          get hidden() { fitRuns++; return hidden; }, set hidden(v) { hidden = !!v; },
           height: first => rowHeight(kind, text, labels, first) };
         sec.rows.push(row); this.rows.push(row);
       }
