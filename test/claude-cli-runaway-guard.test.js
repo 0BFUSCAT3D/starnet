@@ -90,7 +90,7 @@ const retryCount = () => failopen.counts()['claudecli.provider_runaway_retry'] |
     const prose = _internals.makeResultTagWatch();
     A.eq([prose.push('Each tool_result comes back after a call.\n'), prose.push('Results arrive as <tool_result> blocks, '), prose.push('and `<tool_result>` is shown in code.\n'),
       prose.push('```\n<tool_result id="x">\n```\n'), prose.push('tool_results are not mine to write.')], [false, false, false, false, false], 'mentions, inline code and fenced examples never trip');
-    A.eq(_internals.RUNAWAY_CAP_DEFAULT, 32000, 'default per-turn cap is 32,000 tokens');
+    A.eq(_internals.RUNAWAY_CAP_DEFAULT, 64000, 'default per-turn cap is 64,000 tokens (run dacb0c14: a clean 46,788-token fs_write turn must fit)');
     A.eq([_internals.RUNAWAY_CAP_ENV, _internals.RUNAWAY_CAP_ENV_ALIAS], ['STARNET_CLI_MAX_TURN_OUTPUT_TOKENS', 'SKYNET_CLI_MAX_TURN_OUTPUT_TOKENS'], 'override env var and its back-compat alias');
   }
 

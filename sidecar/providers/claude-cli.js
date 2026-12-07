@@ -87,7 +87,7 @@
   const RESULT_CALL_RE = /^(?:[A-Za-z_][\w-]*:)?tool_results?$/i;
   const FENCE_LINE_RE = /^[ \t]*(?:```|~~~)/;
   // RUNAWAY CAP: default and override names (the value and its reasoning are at RUNAWAY CAP in makeClaudeCliProvider)
-  const RUNAWAY_CAP_DEFAULT = 32000;
+  const RUNAWAY_CAP_DEFAULT = 64000;
   const RUNAWAY_CAP_ENV = 'STARNET_CLI_MAX_TURN_OUTPUT_TOKENS';
   const RUNAWAY_CAP_ENV_ALIAS = 'SKYNET_CLI_MAX_TURN_OUTPUT_TOKENS';
   // watches streamed prose line by line; push(text) -> true once a line opens a <tool_result> outside a fence
@@ -1459,12 +1459,14 @@
     const persistOn = opts.persist != null ? !!opts.persist : envOf('STARNET_CLAUDE_CLI_PERSIST') !== '0';
     const persistIdleMs = Number(opts.persistIdleMs) > 0 ? Number(opts.persistIdleMs) : (Number(envOf('STARNET_CLAUDE_CLI_PERSIST_IDLE_MS')) > 0 ? Number(envOf('STARNET_CLAUDE_CLI_PERSIST_IDLE_MS')) : 300000);
     /* RUNAWAY CAP (RUNAWAY OUTPUT GUARD, top of file): the most output one turn may stream before its child is stopped.
-       Default 32,000 tokens, a quarter of the 128,000 that run ed822d70 burned on fabricated results. Why that number:
+       Default 64,000 tokens, half of the 128,000 that run ed822d70 burned on fabricated results. Why that number:
        an ordinary agent turn (prose plus a few calls) is a few thousand tokens; the largest legitimate turn is one
-       file-sized call, and 32,000 tokens is about 128 KB of text at the ~4 characters a token the cap counts with,
-       which leaves room for a large single-file write. A runaway that slips past the tag check is now cut at a
-       quarter of the old cost, and the one resend bounds the worst case at ~64,000 tokens per turn. A turn that truly
-       needs more is better split into steps than resent whole. Override: STARNET_CLI_MAX_TURN_OUTPUT_TOKENS (or the
+       file-sized call, and those are bigger than first assumed: run dacb0c14 finished cleanly with a single turn of
+       tokensOut 46,788 (one large fs_write), which the earlier 32,000 default would have killed and resent. 64,000
+       tokens is about 256 KB of text at the ~4 characters a token the cap counts with, so that write fits with headroom.
+       Fabricated results are still stopped on the tag itself (check 1); the cap only bounds a runaway that slips past
+       it, now at half the old cost, and the one resend bounds that worst case at ~128,000 tokens per turn. A turn that
+       truly needs more is better split into steps than resent whole. Override: STARNET_CLI_MAX_TURN_OUTPUT_TOKENS (or the
        SKYNET_ alias) = a positive integer, or 0 to turn the cap off; opts.maxTurnOutputTokens wins over both (tests). */
     const runawayCapTokens = (() => {
       const pick = v => { const s = String(v == null ? '' : v).trim(); if (!/^\d+$/.test(s)) return null; return Math.floor(Number(s)); };
