@@ -1940,3 +1940,4 @@ test/perf-style-recalc-needsyou.test.js
 test/perf-style-recalc-workflows.test.js
 test/perf-style-recalc-hudmode.test.js
 test/perf-style-recalc-warroom.test.js
+test/perf-style-recalc-dockglow.test.js
