@@ -718,6 +718,15 @@ const Chat = (() => {
     vanishNow++;
     try { if (ws) retirePriorRatings(ws.id); } finally { vanishNow--; }
   }
+  /* A LIVE ROW REDRAWN IN PLACE (the crew's DELEGATED card, Delegated.repaint; the Commander 2026-12-05: "whenever I try to scroll
+     down to see the bottom of your message, it automatically scrolls up periodically"): SteadyView.reshape holds what the reader
+     sees, and a follower at the bottom stays on the newest line when the row grows under them. */
+  function reshapeRow(node, apply) {
+    if (!log || !node || !log.contains(node) || !log.clientHeight) { apply(); return; }
+    const following = stick && nearBottom();   // judged as autoscroll does: a follower a sub-pixel off the end still follows
+    if (steady) steady.reshape(node, apply); else apply();
+    if (following && log.scrollHeight - log.scrollTop - log.clientHeight > 0.5) log.scrollTop = log.scrollHeight;
+  }
   function steadyOnScroll() { if (steady) steady.check(); }   // the reader's scrolling can take a waiting change out of view: it lands there
   /* THE SUMMARY IS THE REPLY'S FOOTER. The live card re-pins itself to the bottom on each elapsed tick, so where it
      resolved depended on timing: a quick run left "■ RUN COMPLETE" wedged between the Commander's question and the
@@ -12651,7 +12660,7 @@ const Chat = (() => {
 
   // the store asks for a conversation's packed rows through the same reader (Workstreams.sourceIdsOf: a purge must see every run a session holds)
   if (typeof Workstreams !== 'undefined' && Workstreams.setHydrator) Workstreams.setHydrator(ws => hydrateHistory(ws, { windowMs: 20000 }));
-  return { init, load, paintTitle, deliverTurns, forgetSession, send, consentInspect, appendConsentDetails, revealHistory, revealAsk, copyText, continuityDiagnostics, refreshStarters, sendOrQueue, continueConnectorTask, stopActive, status, localLine, broadcast, renderProse, toolRailOf, openFile, answerConsent, consentPhrase: actionPhrase, reconcileBackgroundAsks, setSystem, getHistory, hydrateHistory, sealRows, sealSoon, contextRef, abort, isBusy, beatBusy: skillBeatBusy, beginInterview, endInterview, echoUser, prefill, rememberSent: recordSent, autoGrowInput, choices, clearChoices, retireDeskPrompt, typeLine, nudge, clearNudge, offerCuriosity, offerFork, planGoalPath, briefingReceipt, isComposerEngaged, canFocusSession, runMeta, runDidWork, awayDigest, awayReview, awayRate, sampleCard, workshopReturn, refreshIdBar: renderIdBar, refreshGroupControls: updateControls, refreshAgentIdentity, setRosterStatus, askBudgetSpent, spendAsk, clockLabel: fmtClock, breakLabel: fmtBreak, workspaceFileRefs, imageBlobUrl, readableUrl, isCommandAsk,
+  return { init, load, paintTitle, deliverTurns, reshapeRow, forgetSession, send, consentInspect, appendConsentDetails, revealHistory, revealAsk, copyText, continuityDiagnostics, refreshStarters, sendOrQueue, continueConnectorTask, stopActive, status, localLine, broadcast, renderProse, toolRailOf, openFile, answerConsent, consentPhrase: actionPhrase, reconcileBackgroundAsks, setSystem, getHistory, hydrateHistory, sealRows, sealSoon, contextRef, abort, isBusy, beatBusy: skillBeatBusy, beginInterview, endInterview, echoUser, prefill, rememberSent: recordSent, autoGrowInput, choices, clearChoices, retireDeskPrompt, typeLine, nudge, clearNudge, offerCuriosity, offerFork, planGoalPath, briefingReceipt, isComposerEngaged, canFocusSession, runMeta, runDidWork, awayDigest, awayReview, awayRate, sampleCard, workshopReturn, refreshIdBar: renderIdBar, refreshGroupControls: updateControls, refreshAgentIdentity, setRosterStatus, askBudgetSpent, spendAsk, clockLabel: fmtClock, breakLabel: fmtBreak, workspaceFileRefs, imageBlobUrl, readableUrl, isCommandAsk,
     // the COMMS '▤ saved' row's folder / copy-path keys and their path resolver, shared with MY WORK › DELIVERABLES' FILES rows (org pass 10-14, P24)
     folderButton, copyPathButton, fullSavedPath: absoluteArtifactPath };
 })();

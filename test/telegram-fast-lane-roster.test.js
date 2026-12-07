@@ -20,7 +20,11 @@ const { isAgentId } = require('../sidecar/respond.js');
 const registry = require('../sidecar/providers/registry.js');
 const profiles = require('../sidecar/execution-profiles.js');
 const effort = require('../sidecar/providers/effort-clamp.js');
-const idx = fs.readFileSync(path.join(ROOT, 'sidecar', 'index.js'), 'utf8');
+// sidecar source is read only through test/helpers/source.js (source-helper.test H5): slice the two functions these locks are about
+const { sidecarFunctionSource } = require('./helpers/source.js');
+const replaceSrc = sidecarFunctionSource('replaceAgentRoster');
+const fastLaneSrc = sidecarFunctionSource('telegramFastLaneAgent');
+A.ok(replaceSrc.length > 0 && fastLaneSrc.length > 0, 'replaceAgentRoster and telegramFastLaneAgent are found in the sidecar');
 
 A.ok(roster && roster.version === 1 && Array.isArray(roster.agents), 'roster envelope is { version:1, agents:[] }');
 const rows = roster.agents.filter(a => a && a.agentId === LANE_ID);
@@ -29,9 +33,9 @@ const row = rows[0] || {};
 
 // identity: both gates the harness puts on an agent id
 A.ok(isAgentId(row.agentId), 'agentId passes respond.isAgentId (POST /api/roster gate)');
-A.ok(idx.includes("if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) continue;"), 'replaceAgentRoster still uses the id regex mirrored here');
+A.ok(replaceSrc.includes("if (!/^[A-Za-z0-9_-]{1,40}$/.test(id)) continue;"), 'replaceAgentRoster still uses the id regex mirrored here');
 A.ok(/^[A-Za-z0-9_-]{1,40}$/.test(row.agentId), 'agentId passes replaceAgentRoster regex (else it is silently dropped)');
-A.ok(idx.includes('if (!agentRoster.has(raw)) {'), 'telegramFastLaneAgent still requires the id to be on the roster');
+A.ok(fastLaneSrc.includes('if (!agentRoster.has(raw)) {'), 'telegramFastLaneAgent still requires the id to be on the roster');
 
 // fields replaceAgentRoster normalizes: nothing may be coerced away
 A.eq(registry.normalizeProviderId(row.provider, ''), row.provider, 'provider is one the registry knows, unchanged');

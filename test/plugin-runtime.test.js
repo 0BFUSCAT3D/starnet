@@ -161,7 +161,8 @@ async function plugin(id, source) {
         verify: async () => approved });
       const vp = await plugin('verified', `module.exports = { register(api) { api.handle('cwd', () => process.cwd()); api.tool({ name: 't', run: () => 'ran' }); } };`);
       A.ok((await rt3.start(vp)).ok, 'verified plugin starts');
-      A.eq(path.resolve(await rt3.callHandler('verified', 'cwd', {})), path.resolve(neutral), 'the process runs in a NEUTRAL folder, never its own (Windows would lock it)');
+      // realpath both sides: the child's process.cwd() is the resolved path, and os.tmpdir() on macOS is /var/... (a symlink to /private/var/...)
+      A.eq(await fsp.realpath(await rt3.callHandler('verified', 'cwd', {})), await fsp.realpath(neutral), 'the process runs in a NEUTRAL folder, never its own (Windows would lock it)');
       A.eq(await rt3.callTool('verified', 't', {}, {}), 'ran', 'approved: the tool runs');
       approved = false;
       let refused = ''; try { await rt3.callTool('verified', 't', {}, {}); } catch (e) { refused = e.message; }

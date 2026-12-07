@@ -208,13 +208,14 @@ const index = readSidecarIndex();
 
   // ---- 4. the run's own check: an account the run moves to is asked before its first admission ----
   {
-    const from = index.indexOf("  const runBudget = { check: (spentThisRun, nextCallUsd) => governor.admit('run',");
+    const from = index.indexOf('  const runBudget = { check: (spentThisRun, nextCallUsd) => ');
     const tail = '      return admitRun(spentThisRun, nextCallUsd);\n    };\n  }\n';
     const to = index.indexOf(tail, from);
     A.ok(from > 0 && to > from && to - from < 2600, 'runOnceCore: the run\'s check and its hold are sliced');
     if (from > 0 && to > from) {
       const build = new Function('governor', 'cliPayer', 'BillingClass', 'getProviderProfile', 'activeProviderId', 'agentId', 'runId', 'emit', 'runReceiptMeta', 'spendPool', 'spendAttended',
-        "let cliAccount = '';\n" + index.slice(from, to + tail.length) + '\nreturn { runBudget, moveTo: account => { cliAccount = account; } };');
+        // delegationSpentUsd: the check also records the run's spend for crew delegation limits (08a66992b)
+        "let cliAccount = '';\nlet delegationSpentUsd = 0;\n" + index.slice(from, to + tail.length) + '\nreturn { runBudget, moveTo: account => { cliAccount = account; } };');
       const rig = (table, payerOpts) => {
         const clock = { t: 0 }, asked = [];
         const payer = makeCliPayer(Object.assign({ probe: async account => { asked.push(account); return table[account]; }, now: () => clock.t, ttlMs: 1000 }, payerOpts || {}));

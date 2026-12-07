@@ -45,18 +45,18 @@
   });
   const NO_TERMINAL = 'no_terminal_outcome';
   // a failure the model's (or its provider's) own safety check raised declined the REQUEST: the run did not break
-  const REFUSAL_CODES = new Set(['content_policy_blocked', 'model_refusal']);
+  const REFUSAL_CODES = new Set(['content_policy_blocked', 'cli_safeguards_refusal', 'model_refusal']);
   /* The provider classifier's reasons (sidecar/providers/errorClass.js REASONS — test/outcome-roundtrip.table.test.js
      keeps the two in step) and the loop's own provider stops. A code here means the MODEL PROVIDER failed the call, not
      StarNet: an ACP editor or a phone must never read "the run failed inside StarNet" for a provider's rate limit. */
   const PROVIDER_CODES = new Set(['auth', 'billing', 'rate_limit', 'quota_exhausted', 'overloaded', 'server_error', 'timeout',
-    'context_overflow', 'output_cap', 'call_too_expensive', 'call_timeout', 'model_not_found', 'content_policy_blocked', 'format_error',
+    'context_overflow', 'output_cap', 'call_too_expensive', 'call_timeout', 'model_not_found', 'content_policy_blocked', 'cli_safeguards_refusal', 'format_error',
     'tls_certificate', 'local_error', 'local_memory', 'local_timeout', 'endpoint_mismatch', 'template_refusal', 'unreachable',
     'unknown', 'provider_stalled', 'provider_failure', 'oneshot_unusable']);
   /* Did the provider ANSWER (and refuse) — or did nothing usable answer at all? The Live Doctor's two failure states
      ('refused' / 'unreachable') read this, so a rate limit is never "unreachable" and a refused connection never "refused". */
   const ANSWERED_CODES = new Set(['auth', 'billing', 'rate_limit', 'quota_exhausted', 'context_overflow', 'output_cap',
-    'call_too_expensive', 'model_not_found', 'content_policy_blocked', 'format_error', 'endpoint_mismatch', 'template_refusal']);
+    'call_too_expensive', 'model_not_found', 'content_policy_blocked', 'cli_safeguards_refusal', 'format_error', 'endpoint_mismatch', 'template_refusal']);
 
   const str = v => (v == null ? '' : String(v));
   const codeOf = v => str(v).trim().slice(0, 80);

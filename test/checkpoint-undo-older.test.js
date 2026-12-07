@@ -241,7 +241,9 @@ const flatName = (i) => 'sample_' + String(i).padStart(4, '0') + '_with_a_long_d
         put(path.join(wt, 'app.js'), 'v1\n');
         put(path.join(wt, second, 'plain.txt'), 'plain\n');
         await store.snapshot(aid, { runId: 'r', turn: 1, label: 'S1: the folder' });
-        fs.mkdirSync(path.join(wt, first));
+        // a file system that folds the two (macOS APFS folds the Kelvin sign as k, the Angstrom sign as a-ring, final sigma as sigma)
+        // refuses the second name with EEXIST before the listing below can say so: the same skip
+        try { fs.mkdirSync(path.join(wt, first)); } catch (e) { if (e && e.code === 'EEXIST') { console.log('[skip] ' + aid + ': this file system reads the two as one'); return; } throw e; }
         if (fs.readdirSync(wt).filter((n) => n === first || n === second).length !== 2) { console.log('[skip] ' + aid + ': this file system reads the two as one'); return; }
         link(out1, path.join(wt, first, 'lnk1'));
         link(out, path.join(wt, second, 'lnk'));

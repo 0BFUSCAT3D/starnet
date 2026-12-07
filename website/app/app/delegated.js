@@ -456,36 +456,45 @@ const Delegated = (() => {
     log.querySelectorAll(':scope > .dg-line').forEach(n => { if (n.dataset.dgParent !== parentId || !keepKeys.has(n.dataset.dgBatch)) n.remove(); });
     for (const b of list) {
       let card = Array.from(log.querySelectorAll(':scope > .dg-line')).find(n => n.dataset.dgBatch === b.lead);
-      if (!card) {
+      const fresh = !card;
+      if (fresh) {
         card = document.createElement('div'); card.className = 'dg-line'; card.dataset.dgBatch = b.lead; card.dataset.dgParent = parentId;
         card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'Delegated work');
         const anchor = anchorFor(log, b.at);
         if (anchor) anchor.after(card); else log.appendChild(card);
-      } else {
-        // made before the lead's reply landed (appended at the end), it settles under that reply once it exists
-        const anchor = anchorFor(log, b.at);
-        if (anchor && anchor !== card && anchor.nextElementSibling !== card) anchor.after(card);
       }
-      const html = lineHtml(b, parentId);
-      if (card.dataset.dgHtml !== html) {
-        // keep the key the Commander is on (the 1s clock repaints a live card)
-        const focused = document.activeElement && card.contains(document.activeElement) ? document.activeElement : null;
-        const focusKey = focused ? keyOf(focused) : '';
-        const retained = new Map(Array.from(card.querySelectorAll('[data-dg-inspect], [data-dg-answer]')).map(n => [n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer, n]));
-        card.innerHTML = html; card.dataset.dgHtml = html;
-        card.querySelectorAll('[data-dg-inspect], [data-dg-answer]').forEach(n => {
-          const old = retained.get(n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer);
-          if (old) n.replaceWith(old);
-        });
-        if (focused && card.contains(focused) && focused.focus) focused.focus({ preventScroll: true });
-        else if (focusKey) { const again = card.querySelector(focusKey); if (again && again.focus) again.focus({ preventScroll: true }); }
-      }
-      // Clock-only ticks never replace the reader's disclosure, text selection, images or focused controls.
-      hydrate(card); hydrateInspectors(card, parentId);
-      for (const r of b.rows) {
-        const st = stateOf(r, parentId, b.lead), clockNode = Array.from(card.querySelectorAll('[data-dg-clock]')).find(n => n.dataset.dgClock === r.ws.id);
-        if (clockNode) { const text = st.t && (st.cls === 'working' || st.cls === 'done') ? ' · ' + st.t : ''; if (clockNode.textContent !== text) clockNode.textContent = text; }
-      }
+      const settle = () => {
+        if (!fresh) {
+          // made before the lead's reply landed (appended at the end), it settles under that reply once it exists
+          const anchor = anchorFor(log, b.at);
+          if (anchor && anchor !== card && anchor.nextElementSibling !== card) anchor.after(card);
+        }
+        const html = lineHtml(b, parentId);
+        if (card.dataset.dgHtml !== html) {
+          // keep the key the Commander is on (the 1s clock repaints a live card)
+          const focused = document.activeElement && card.contains(document.activeElement) ? document.activeElement : null;
+          const focusKey = focused ? keyOf(focused) : '';
+          const retained = new Map(Array.from(card.querySelectorAll('[data-dg-inspect], [data-dg-answer]')).map(n => [n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer, n]));
+          card.innerHTML = html; card.dataset.dgHtml = html;
+          card.querySelectorAll('[data-dg-inspect], [data-dg-answer]').forEach(n => {
+            const old = retained.get(n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer);
+            if (old) n.replaceWith(old);
+          });
+          if (focused && card.contains(focused) && focused.focus) focused.focus({ preventScroll: true });
+          else if (focusKey) { const again = card.querySelector(focusKey); if (again && again.focus) again.focus({ preventScroll: true }); }
+        }
+        // Clock-only ticks never replace the reader's disclosure, text selection, images or focused controls.
+        hydrate(card); hydrateInspectors(card, parentId);
+        for (const r of b.rows) {
+          const st = stateOf(r, parentId, b.lead), clockNode = Array.from(card.querySelectorAll('[data-dg-clock]')).find(n => n.dataset.dgClock === r.ws.id);
+          if (clockNode) { const text = st.t && (st.cls === 'working' || st.cls === 'done') ? ' · ' + st.t : ''; if (clockNode.textContent !== text) clockNode.textContent = text; }
+        }
+      };
+      /* THE CARD IS REDRAWN UNDER THE READER (the Commander, 2026-12-05: "it automatically scrolls up periodically"). Every
+         worker step rewrites its line and a long one wraps to two lines and back, so the card grew and shrank every few seconds.
+         Under a reader at the bottom each shrink clamped the view up (78 px a step, probe 12-05); above a reader each change slid
+         what they read (WebKit has no scroll anchoring). A redraw of a card already in the transcript holds the view. */
+      if (!fresh && typeof Chat !== 'undefined' && Chat.reshapeRow) Chat.reshapeRow(card, settle); else settle();
       // an unfolded receipt of a worker still running refreshes itself (its transcript grows as it works)
       for (const r of b.rows) {
         const rec = receipts.get(r.ws.id);

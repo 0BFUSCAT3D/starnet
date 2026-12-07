@@ -239,6 +239,7 @@
     auth: 'auth', billing: 'billing', rate_limit: 'rate_limit', quota_exhausted: 'quota_exhausted', overloaded: 'provider_server_error',
     server_error: 'provider_server_error', timeout: 'timeout', context_overflow: 'context_overflow',
     model_not_found: 'model_not_found', call_too_expensive: 'call_too_expensive', call_timeout: 'call_timeout', content_policy_blocked: 'content_policy_blocked',
+    cli_safeguards_refusal: 'content_policy_blocked',   // Claude Code's session safeguards refusal (errorClass REASONS, 0.15.7): the same declined-on-safety words
     format_error: 'unknown', endpoint_mismatch: 'endpoint_mismatch', unknown: 'unknown',
     template_refusal: 'template_refusal', unreachable: 'unreachable', tls_certificate: 'tls_certificate', local_memory: 'local_model_memory',
     local_timeout: 'local_timeout'

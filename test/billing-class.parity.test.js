@@ -185,7 +185,8 @@ const goldenPart = loopPart.then(async () => {
   // cliAccount: the Claude Code sign-in the run's next call is on (cli-payer.js; '' = the CLI's default one). The run and its
   // run-end passes name it to the governor; no other route reads it
   const runBudgetOf = new Function('governor', 'activeProviderId', 'agentId', 'runId', 'emit', 'runReceiptMeta', 'spendPool', 'spendAttended', 'cliAccount',
-    through("  const runBudget = { check: (spentThisRun, nextCallUsd) => governor.admit('run',", '}) };') + '\nreturn runBudget;');
+    // the check also records the run's spend for crew delegation limits (08a66992b, delegationSpentUsd): a local here
+    'let delegationSpentUsd = 0;\n' + through('  const runBudget = { check: (spentThisRun, nextCallUsd) => ', '})) };') + '\nreturn runBudget;');
   const crossOf = id => { const g = governed(plain); runBudgetOf(g.governor, id, 'a', 'r', null, () => ({}), { admit: () => null, withdraw() {} }, () => false, '').check(0, 0); return g.budget.n === 1; };
   const bookOf = new Function('name', 'providerUnmetered', 'spendPool', 'runId', 'payload', line("      if (name === 'agent.cost' && !providerUnmetered) spendPool.booked(runId, Number(payload.usd) || 0);") + '\nreturn spendPool.n;');
   const auxStopOf = new Function('result', '_auxCandidates', 'governor', 'activeProviderId', 'agentId', 'cliAccount', line("  const _auxStop = (result && result.reason === 'budget')") + '\nreturn _auxStop;');
