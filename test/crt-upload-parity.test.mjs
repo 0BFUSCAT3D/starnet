@@ -12,8 +12,15 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findChrome, connectCDP, evalJS } from '../scripts/lib/cdp.mjs';
+import { tryFindChrome, connectCDP, evalJS } from '../scripts/lib/cdp.mjs';
 import { stopChrome } from './helpers/chrome-stop.mjs';
+
+// Resolve Chrome BEFORE any port, profile dir or child process; none means a loud skip, exit 0 (crt-context-loss.e2e).
+const chromePath = tryFindChrome();
+if (!chromePath) {
+  console.log('crt-upload-parity: SKIPPED — no Chrome (set STARNET_CHROME or SKYNET_CHROME to run the real-WebGL check)');
+  process.exit(0);
+}
 
 const require = createRequire(import.meta.url);
 const R = require('../frontend/app/worldrenderer.js');
@@ -92,7 +99,7 @@ let chrome, profile, failed = false;
 try {
   const port = await freePort();
   profile = mkdtempSync(join(tmpdir(), 'starnet-crt-upload-'));
-  chrome = spawn(findChrome(), ['--headless=new', '--no-first-run', '--no-default-browser-check', '--mute-audio',
+  chrome = spawn(chromePath, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--mute-audio',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'],
   { stdio: 'ignore', detached: process.platform !== 'win32' });
   const cdp = await connectCDP(port);

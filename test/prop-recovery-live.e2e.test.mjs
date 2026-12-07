@@ -7,8 +7,16 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findChrome, connectCDP, evalJS, collectDiagnostics, sleep } from '../scripts/lib/cdp.mjs';
+import { tryFindChrome, connectCDP, evalJS, collectDiagnostics, sleep } from '../scripts/lib/cdp.mjs';
 import { materializeSeedWorkspace, bootSeededSidecar, waitUp, waitDevReady } from '../scripts/lib/seed.mjs';
+
+// Resolve Chrome BEFORE the temp root or the seeded sidecar exist: a missing browser must not orphan either.
+// None means a loud skip, exit 0 (crt-context-loss.e2e).
+const chromePath = tryFindChrome();
+if (!chromePath) {
+  console.log('prop-recovery-live.e2e: SKIPPED — no Chrome (set STARNET_CHROME or SKYNET_CHROME to run the real-Chromium check)');
+  process.exit(0);
+}
 
 const failures = [];
 const check = (name, ok, detail = '') => {
@@ -49,7 +57,7 @@ const cdpPort = await freePort();
 const appUrl = `http://127.0.0.1:${appPort}/`;
 materializeSeedWorkspace(workspace);
 const sidecar = bootSeededSidecar({ port: appPort, scratchDir: workspace });
-const chrome = spawn(findChrome(), [
+const chrome = spawn(chromePath, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
   '--disable-gpu',
   `--remote-debugging-port=${cdpPort}`, '--window-size=1280,720', `--user-data-dir=${profile}`, 'about:blank'

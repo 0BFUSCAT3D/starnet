@@ -7,7 +7,14 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, isAbsolute } from 'node:path';
-import { findChrome, connectCDP, evalJS, sleep } from '../scripts/lib/cdp.mjs';
+import { tryFindChrome, connectCDP, evalJS, sleep } from '../scripts/lib/cdp.mjs';
+
+// Resolve Chrome BEFORE any port, profile dir or child process; none means a loud skip, exit 0 (crt-context-loss.e2e).
+const chromePath = tryFindChrome();
+if (!chromePath) {
+  console.log('stationbake.connections: SKIPPED — no Chrome (set STARNET_CHROME or SKYNET_CHROME to run the real-Canvas check)');
+  process.exit(0);
+}
 
 const sharedSource = ['frontend/js/util.js', 'frontend/app/worldmodel.js', 'frontend/app/worldsurface.js']
   .map(path => readFileSync(new URL('../' + path, import.meta.url), 'utf8')).join('\n');
@@ -150,7 +157,7 @@ function probe(current, legacy) {
 let chrome, cdp, profile, failed = false;
 try {
   const port = await freePort(); profile = mkdtempSync(join(tmpdir(), 'starnet-connection-render-'));
-  chrome = spawn(findChrome(), ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio',
+  chrome = spawn(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio',
     '--remote-debugging-port='+port, '--user-data-dir='+profile, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   cdp = await connectCDP(port);
   const result = await evalJS(cdp, '(()=>{'+sharedSource+'\nconst current=(()=>{'+source+';return StationBake;})();\n'+

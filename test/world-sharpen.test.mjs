@@ -10,8 +10,15 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findChrome, connectCDP, evalJS } from '../scripts/lib/cdp.mjs';
+import { tryFindChrome, connectCDP, evalJS } from '../scripts/lib/cdp.mjs';
 import { stopChrome } from './helpers/chrome-stop.mjs';
+
+// Resolve Chrome BEFORE any port, profile dir or child process; none means a loud skip, exit 0 (crt-context-loss.e2e).
+const chromePath = tryFindChrome();
+if (!chromePath) {
+  console.log('world-sharpen: SKIPPED — no Chrome (set STARNET_CHROME or SKYNET_CHROME to run the real-WebGL check)');
+  process.exit(0);
+}
 
 const require = createRequire(import.meta.url);
 const R = require('../frontend/app/worldrenderer.js');
@@ -114,7 +121,7 @@ function gpuProbe({ shaders: shaderText, cases: inputs }) {
 let chrome, cdp, profile;
 let failed = false;
 try {
-  const executable = findChrome(), port = await freePort();
+  const executable = chromePath, port = await freePort();
   profile = mkdtempSync(join(tmpdir(), 'starnet-sharpen-parity-'));
   chrome = spawn(executable, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--mute-audio',
     '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--remote-debugging-port=${port}`,

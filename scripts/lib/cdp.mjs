@@ -15,22 +15,33 @@ import { join } from 'node:path';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // STARNET_CHROME is the current name; SKYNET_CHROME stays as the back-compat alias.
+// After the env overrides come the standard macOS install paths, then the Windows ones.
 const CHROME_CANDIDATES = [
   process.env.STARNET_CHROME,
   process.env.SKYNET_CHROME,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
   'C:/Users/andro/AppData/Local/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe',
   'C:/Users/andro/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
 ].filter(Boolean);
 
-export function findChrome() {
+// The first candidate that exists, or null. Tests call this BEFORE booting a sidecar or making a temp dir, and skip
+// cleanly (exit 0) on null, so a box with no browser never orphans a process or a scratch folder.
+export function tryFindChrome() {
   for (const c of CHROME_CANDIDATES) if (existsSync(c)) return c;
+  return null;
+}
+
+export function findChrome() {
+  const found = tryFindChrome();
+  if (found) return found;
   throw new Error('No Chrome/Chromium binary found. Set STARNET_CHROME (or the legacy SKYNET_CHROME).');
 }
 
 // Launch a headless Chrome with the CDP endpoint open. Returns the child process.
-export function launchChrome({ cdpPort, win = '1440,900', profileDir }) {
-  const chrome = findChrome();
+export function launchChrome({ cdpPort, win = '1440,900', profileDir, chromePath }) {
+  const chrome = chromePath || findChrome();
   const proc = spawn(chrome, [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--hide-scrollbars', '--mute-audio', `--remote-debugging-port=${cdpPort}`,

@@ -13,7 +13,14 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve, isAbsolute, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { findChrome, connectCDP, evalJS, sleep } from '../scripts/lib/cdp.mjs';
+import { tryFindChrome, connectCDP, evalJS, sleep } from '../scripts/lib/cdp.mjs';
+
+// Resolve Chrome BEFORE the HTTP server listens or any profile dir exists; none means a loud skip, exit 0 (crt-context-loss.e2e).
+const chromePath = tryFindChrome();
+if (!chromePath) {
+  console.log('stationbake.plate-parity: SKIPPED — no Chrome (set STARNET_CHROME or SKYNET_CHROME to run the real-Canvas check)');
+  process.exit(0);
+}
 
 const frontend = resolve(fileURLToPath(new URL('../frontend/', import.meta.url)));
 const page = `<!doctype html><meta charset="utf-8"><body>
@@ -109,7 +116,7 @@ try {
   const httpPort = await freePort();
   await new Promise(done => server.listen(httpPort, '127.0.0.1', done));
   const port = await freePort(); profile = mkdtempSync(join(tmpdir(), 'starnet-plate-parity-'));
-  chrome = spawn(findChrome(), ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio',
+  chrome = spawn(chromePath, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--mute-audio',
     '--remote-debugging-port=' + port, '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore', windowsHide: true });
   cdp = await connectCDP(port);
   cdp.timeoutMs = 300000;

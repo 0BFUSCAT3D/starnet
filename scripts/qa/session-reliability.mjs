@@ -6,9 +6,17 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { SidecarFixture } from '../../test/helpers/sidecar-fixture.js';
 import { allocatePorts } from '../../test/helpers/ports.js';
-import { launchChrome, connectCDP, evalJS, sleep } from '../lib/cdp.mjs';
+import { tryFindChrome, launchChrome, connectCDP, evalJS, sleep } from '../lib/cdp.mjs';
 import { waitDevReady } from '../lib/seed.mjs';
 import { createScratch } from '../lib/scratch.mjs';
+
+// Resolve Chrome BEFORE the output dir, scratch workspace, ports or sidecar exist. None means a loud skip, exit 0
+// (crt-context-loss.e2e convention): the journey is still never silently skipped.
+const chromePath = tryFindChrome();
+if (!chromePath) {
+  console.log('session-reliability.e2e: SKIPPED — no Chrome (set STARNET_CHROME or SKYNET_CHROME to run the browser lifecycle journey)');
+  process.exit(0);
+}
 
 const out = resolve('.dogfood/session-reliability');
 mkdirSync(out, { recursive: true });
@@ -60,7 +68,7 @@ async function page() {
 }
 try {
   await boot();
-  browser = launchChrome({ cdpPort, profileDir: scratch.dir('profile') }).proc;
+  browser = launchChrome({ cdpPort, profileDir: scratch.dir('profile'), chromePath }).proc;
   cdp = await connectCDP(cdpPort);
   await cdp.send('Runtime.enable'); await cdp.send('Page.enable');
   await page();
