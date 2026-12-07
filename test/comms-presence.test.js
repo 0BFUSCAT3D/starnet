@@ -33,7 +33,7 @@ A.ok(/classList\.contains\(\s*'resolved'\s*\)/.test(cp[1]), 'clearPresence keeps
 
 /* ---------- 2. displayed durations come from the honest clock, never raw wall-arithmetic ---------- */
 A.ok(/function\s+renderElapsed[\s\S]{0,700}Channels\.elapsedOf\(/.test(src), 'header timer reads Channels.elapsedOf (re-stamped start, pauses excluded)');
-A.ok(/function\s+renderPresence[\s\S]{0,2200}Channels\.elapsedOf\(/.test(src), 'presence card time reads Channels.elapsedOf');
+A.ok(/Channels\.elapsedOf\(/.test(A.fnBody(src, 'function renderPresence(')), 'presence card time reads Channels.elapsedOf');
 A.ok(/function\s+resolvePresence[\s\S]{0,600}Channels\.elapsedOf\(/.test(src), 'RUN COMPLETE duration reads Channels.elapsedOf');
 
 /* ---------- 3. no state claim before server confirmation ---------- */

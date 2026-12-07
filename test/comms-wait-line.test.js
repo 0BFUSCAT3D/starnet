@@ -109,8 +109,9 @@ const rp = A.fnBody(src, 'function renderPresence(');
 A.ok(/presenceCurTool\s*\?\s*shortName\(presenceCurTool\)\s*:\s*waitNoteText\(presenceWaitNote\(\)\)/.test(rp),
   'the presence card .cp-tool slot shows the running tool, else the wait line');
 A.ok(/paused[\s\S]*waitNoteText/.test(rp), 'an approval pause still outranks the wait line');
-A.ok(/classList\.toggle\('wait-note',\s*!presenceCurTool\s*&&\s*!!t\)/.test(rp), 'the wait line (never a tool name) takes the wrapping .wait-note class');
-A.ok(/paused-note'\);\s*tool\.classList\.remove\('wait-note'\)/.test(rp), 'a pause drops .wait-note');
+// perf/style-recalc: the class writes go through setClass (write only on a real change); same classes, same conditions
+A.ok(/setClass\(tool, 'wait-note',\s*!presenceCurTool\s*&&\s*!!t\)/.test(rp), 'the wait line (never a tool name) takes the wrapping .wait-note class');
+A.ok(/setClass\(tool, 'paused-note', true\);\s*setClass\(tool, 'wait-note', false\)/.test(rp), 'a pause drops .wait-note');
 const ptl = A.fnBody(src, 'function paintToolLine(');
 A.ok(/paintToolLine\(tool, t, presenceCurTool \? null : presenceWaitNote\(\)\)/.test(rp) && /waitModelLabel\(note\)/.test(ptl) && /className = 'cp-model'/.test(ptl),
   'the model id is drawn as one .cp-model token (never broken at a hyphen); a tool name stays plain text');
