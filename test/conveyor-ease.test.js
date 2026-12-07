@@ -93,7 +93,7 @@ A.ok(/\.wf-node\.working \.dot \{ background: #ffb23e;/.test(css) && !/\.wf-node
 A.ok(/const fixInUse = x => \{ const p = prop\(x\.dockId\) \|\| \{\}; return \(x\.does == null \|\| \(p\.brief \|\| ''\) === x\.does\) && \(x\.hands == null \|\| \(p\.hands \|\| ''\) === x\.hands\); \};/.test(panel) && !/x\.applied/.test(panel),
   'a fix says IN USE only while the step says exactly what it suggested (an UNDO puts USE THIS back)');
 A.ok(/S\.exampleStamp === mine\.stamp && exampleKept\(mine\)/.test(panel) && /String\(p\.brief \|\| ''\)\.indexOf\(EX_HEAD\) >= 0/.test(panel), '…and the example tag only while the step still holds its example');
-A.ok(/if \(!el \|\| !sr \|\| !sr\.pending\) \{ clearInterval\(liveTimer\); liveTimer = 0; markWorking\(null\); return; \}/.test(panel) && /if \(n\) n\.textContent = now\.text;/.test(panel) && (panel.match(/startLive\(\);/g) || []).length >= 4,
+A.ok(/if \(!el \|\| !sr \|\| !sr\.pending\) \{ clearInterval\(liveTimer\); liveTimer = 0; markWorking\(null\); return; \}/.test(panel) && /if \(n && n\.textContent !== now\.text\) n\.textContent = now\.text;/.test(panel) && (panel.match(/startLive\(\);/g) || []).length >= 4,
   'the live read-out runs while a job is out whatever card is open, so the diagram\'s working lamp stays true');
 /* ---------- the header's numbers say what they count; the line sentence names the way to run it ---------- */
 const tipSource = A.fnBody(panel, 'function todayTip(k, v)');
