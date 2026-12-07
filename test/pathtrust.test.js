@@ -11,7 +11,9 @@ const path = require('path');
 const os = require('os');
 const { makePathTrust } = require('../sidecar/pathtrust.js');
 
-const ROOT = path.join(os.tmpdir(), 'starnet-pathtrust-' + process.pid);
+// The guard compares REAL paths and roots() must hand it canonical roots (the host stores realpath keys), so
+// the scratch root is canonical too: macOS TMPDIR /var/folders/... is a symlink to /private/var/folders/...
+const ROOT = path.join(fs.realpathSync(os.tmpdir()), 'starnet-pathtrust-' + process.pid);
 
 async function rejects(promise, msg) { try { await promise; A.ok(false, msg + ' — did NOT reject'); } catch (e) { A.ok(true, msg); } }
 

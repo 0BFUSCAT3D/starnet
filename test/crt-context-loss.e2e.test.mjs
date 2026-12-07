@@ -12,6 +12,17 @@ import { findChrome, connectCDP, evalJS, collectDiagnostics, sleep } from '../sc
 import { materializeSeedWorkspace, bootSeededSidecar, waitUp, waitDevReady } from '../scripts/lib/seed.mjs';
 
 const failures = [];
+
+// Resolve Chrome BEFORE booting anything: a missing browser must not orphan a seeded sidecar. This gate never
+// auto-discovers a browser (agent task processes may not launch one); with no STARNET_CHROME / SKYNET_CHROME
+// pointing at a binary it skips loudly and exits 0, the same convention as comms-owner.e2e.
+let chromePath = null;
+try { chromePath = findChrome(); } catch (_) { chromePath = null; }
+if (!chromePath) {
+  console.log('crt-context-loss.e2e: SKIPPED — no Chromium found (set STARNET_CHROME or SKYNET_CHROME to run the real-Chromium check)');
+  process.exit(0);
+}
+
 const check = (name, ok, detail = '') => {
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (detail ? ' :: ' + detail : ''));
   if (!ok) failures.push(name);
@@ -50,7 +61,7 @@ const cdpPort = await freePort();
 const appUrl = `http://127.0.0.1:${appPort}/`;
 materializeSeedWorkspace(workspace);
 const sidecar = bootSeededSidecar({ port: appPort, scratchDir: workspace });
-const chrome = spawn(findChrome(), [
+const chrome = spawn(chromePath, [
   '--headless=new', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--mute-audio',
   '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
   `--remote-debugging-port=${cdpPort}`, '--window-size=1280,720', `--user-data-dir=${profile}`, 'about:blank'

@@ -14,7 +14,9 @@ import { join } from 'node:path';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// STARNET_CHROME is the current name; SKYNET_CHROME stays as the back-compat alias.
 const CHROME_CANDIDATES = [
+  process.env.STARNET_CHROME,
   process.env.SKYNET_CHROME,
   'C:/Users/andro/AppData/Local/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe',
   'C:/Users/andro/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe',
@@ -23,7 +25,7 @@ const CHROME_CANDIDATES = [
 
 export function findChrome() {
   for (const c of CHROME_CANDIDATES) if (existsSync(c)) return c;
-  throw new Error('No Chrome/Chromium binary found. Set SKYNET_CHROME.');
+  throw new Error('No Chrome/Chromium binary found. Set STARNET_CHROME (or the legacy SKYNET_CHROME).');
 }
 
 // Launch a headless Chrome with the CDP endpoint open. Returns the child process.
