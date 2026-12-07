@@ -105,7 +105,9 @@ async function main() {
   let scratch, workspace, source;
   if (resumeArg) ({ scratch, workspace, source } = validateResume(resumeArg.slice(9)));
   else {
-    scratch = mkdtempSync(join(tmpdir(), 'starnet-value-replay-'));
+    // canonical from the start: validateResume refuses a linked spelling, so the paths printed below must be real
+    // (macOS tmpdir is /var/folders/..., a link into /private/var) or `--resume=<printed root>` is refused
+    scratch = realpathSync(mkdtempSync(join(tmpdir(), 'starnet-value-replay-')));
     workspace = join(scratch, 'workspace'); source = join(scratch, 'client-notes');
     materializeSeedWorkspace(workspace, MODEL);
     mkdirSync(source); writeFileSync(join(source, 'weekly-notes.md'), SAMPLE + '\n');

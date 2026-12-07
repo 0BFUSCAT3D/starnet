@@ -107,7 +107,7 @@ function fakeStore() {
 
   /* ---- 3. the folder jail fails closed ---- */
   {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-polish-'));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-polish-')));   // canonical, like production roots
     const home = path.join(root, 'home'), inbox = path.join(home, 'inbox');
     fs.mkdirSync(inbox, { recursive: true });
     const base = { fsp, pathMod: path, winish: path.sep === '\\', homeRoots: () => [home], blessedRoots: () => [], forbiddenRoots: () => [], systemRoots: () => [] };

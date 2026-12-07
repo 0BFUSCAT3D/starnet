@@ -79,7 +79,7 @@ const { makeFolderWatcher, makeFolderPolicy } = require('../sidecar/routing/trig
   A.ok(T.composeWebhookItem({ body: '/deploy now', bytes: 11 }).indexOf('/deploy') > 0, 'a "/command" body lands inside the fence, never at the start');
 
   /* ---- 6. the folder watcher: settle, ignore, dedupe ---- */
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-unit-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-unit-')));   // canonical, like production roots (macOS /var -> /private/var)
   const drop = path.join(root, 'drops'); fs.mkdirSync(drop);
   fs.writeFileSync(path.join(drop, 'old.txt'), 'already here');
   const W = makeFolderWatcher({ fsp, pathMod: path, settleMs: 1000 });

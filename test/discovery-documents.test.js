@@ -10,7 +10,7 @@ const { makeDocumentDiscovery, POLICY } = require('../sidecar/discovery-document
 const FailOpen = require('../sidecar/failopen.js');
 
 (async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'starnet-doc-discovery-'));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'starnet-doc-discovery-')));   // grants are canonical roots
   let granted = true;
   const adapter = makeDocumentDiscovery({ fsp, path, hash: s => crypto.createHash('sha256').update(s).digest('hex'), isBlessed: r => granted && r === root });
   const now = Date.now(), source = { id: 'client-update', root, enabled: true };

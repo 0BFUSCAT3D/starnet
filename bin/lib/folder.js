@@ -50,14 +50,18 @@ function projectRoot(dir, deps) {
 function skipReason(root, deps) {
   const d = deps || {};
   const P = d.path || nodePath, platform = d.platform || process.platform, env = d.env || process.env;
+  const fs = d.fs || nodeFs;
   const home = d.home != null ? d.home : os.homedir();
+  // `root` arrives as a REALPATH (locate): judge it against home and the station's dirs as spelled AND as realpath,
+  // so a home or data folder reached through a symlink (macOS /var -> /private/var) is still recognised. Only adds skips.
+  const both = p => { const r = realOrSelf(p, fs); return r && r !== p ? [p, r] : [p]; };
   if (P.parse(root).root && key(P.parse(root).root, platform) === key(root, platform)) return 'root';
-  if (home && key(root, platform) === key(home, platform)) return 'home';
+  if (home && both(home).some(h => key(root, platform) === key(h, platform))) return 'home';
   const sys = platform === 'win32' ? [env.SystemRoot || env.windir || 'C:\\Windows', env.ProgramFiles, env['ProgramFiles(x86)']]
     : platform === 'darwin' ? ['/System', '/Library', '/usr', '/bin', '/sbin', '/etc', '/private/etc']
       : ['/usr', '/bin', '/sbin', '/etc', '/proc', '/sys', '/dev', '/boot', '/lib'];
   if (sys.some(s => s && inside(root, s, P, platform))) return 'system';
-  if ((d.stationDirs || []).some(s => s && (inside(root, s, P, platform) || inside(s, root, P, platform)))) return 'station';
+  if ((d.stationDirs || []).some(s => s && both(s).some(x => inside(root, x, P, platform) || inside(x, root, P, platform)))) return 'station';
   return '';
 }
 

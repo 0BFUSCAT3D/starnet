@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { replayTurn, startReplayProvider, validateResume, SAMPLE, DRAFT, MODEL } from '../dev/value-loop-replay.mjs';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-const resumeRoot = mkdtempSync(join(tmpdir(), 'starnet-resume-validation-'));
+const resumeRoot = realpathSync(mkdtempSync(join(tmpdir(), 'starnet-resume-validation-')));   // macOS tmpdir is a link
 mkdirSync(join(resumeRoot, 'workspace')); mkdirSync(join(resumeRoot, 'client-notes'));
 const savedPath = join(resumeRoot, 'workspace', 'agent.save.json'), rosterPath = join(resumeRoot, 'workspace', 'agent.roster.json'), notesPath = join(resumeRoot, 'client-notes', 'weekly-notes.md');
 writeFileSync(savedPath, JSON.stringify({ doc: { retained: 'exact prior state' } }));

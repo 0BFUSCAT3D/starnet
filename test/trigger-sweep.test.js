@@ -110,7 +110,7 @@ function harness(opts) {
   {
     const fs = require('fs'), fsp = require('fs/promises'), os = require('os'), path = require('path');
     const { makeFolderWatcher } = require('../sidecar/routing/trigger-folder.js');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-sweep5-'));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-sweep5-')));   // canonical, like production roots
     const H = harness({ watcher: makeFolderWatcher({ fsp, pathMod: path, settleMs: 0 }) });
     const c = H.R.create({ kind: 'folder', lineId: 'L1', maxPerHour: 50, config: { path: root } }, { baselineKeys: [] });
     const id = c.trigger.id;
@@ -218,7 +218,7 @@ function harness(opts) {
   {
     const fs = require('fs'), fsp = require('fs/promises'), os = require('os'), path = require('path');
     const { makeFolderPolicy, lineOutputError } = require('../sidecar/routing/trigger-folder.js');
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-sweep-'));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sk-trg-sweep-')));   // canonical, like production roots
     const home = path.join(root, 'home');
     const project = path.join(home, 'proj'); fs.mkdirSync(path.join(project, 'drops'), { recursive: true });
     const elsewhere = path.join(home, 'inbox'); fs.mkdirSync(elsewhere, { recursive: true });
