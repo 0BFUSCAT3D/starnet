@@ -162,7 +162,8 @@ A.eq(MUTATORS.slice().sort(), ['clearPlan', 'clearStation', 'setPlan', 'setStati
 // ---- 6. the refusals the admit seams rest on are wired ----
 const fn = name => sidecarTopLevelFunction(name);
 const hubText = files.find(f => f.rel === 'sidecar/channels/hub.js').text;
-A.ok(/resolveAgent\(\{ tag, chatId, text: msg\.text, boundAgentId \}\)[\s\S]{0,200}e\.held !== true[\s\S]{0,200}holdRouting\(/.test(hubText), 'the hub refuses a message whose routing is held (resolveAgent throws, holdRouting replies) before anything else runs');
+// boundAgentId carries the ADDRESSED agent since the Telegram fast lane (beddf0a33): fast-lane agent || saved binding
+A.ok(/resolveAgent\(\{ tag, chatId, text: msg\.text, boundAgentId: addressedAgentId \}\)[\s\S]{0,200}e\.held !== true[\s\S]{0,200}holdRouting\([^;]*\);\s*return;/.test(hubText), 'the hub refuses a message whose routing is held (resolveAgent throws, holdRouting replies) before anything else runs');
 const holdRouting = hubText.slice(hubText.indexOf('async function holdRouting'), hubText.indexOf('async function holdRouting') + 1500);
 A.ok(/lineRunner\.settle\(preJob, \{ refusedSaid: why \}\)/.test(holdRouting) && /deliver\(chatId, '⚠ StarNet did not run this message: ' \+ why/.test(holdRouting), 'holdRouting settles a pre-opened job as the existing refused stop and says it in the chat');
 A.ok(/catch \(e\) \{ if \(e && e\.held === true\) \{ await lateHold\(e\); return; \} dockBrief = null; \}/.test(hubText) && /catch \(e\) \{ if \(!e \|\| e\.held !== true\) throw e; await lateHold\(e\); return; \}/.test(hubText),

@@ -61,7 +61,8 @@ A.ok(/forceLocalForAgent: \(agentId\) => \{[\s\S]{0,160}executionProfile === 're
 A.ok(/runInputContext\(accessSurface, isTask, remoteDesktopAuthorized, unrestrictedHostNow\(\), remoteFullPowerNow\(\)\)/.test(src), 'the remote-only Full Power flag reaches the tool context');
 A.ok(Profiles.reachesWholeHost('remote-ssh', true) === false && Profiles.reachesWholeHost('this-computer', true) === true && Profiles.reachesWholeHost('trusted-project', true) === false, 'reachesWholeHost: only an unfenced, local reach under Full Power is the whole host');
 A.ok(/const stationBypassNow = \(\) => !hostPowerWithheld && \(FULL_ACCESS \|\| masterBypassOn\(\)\)/.test(src), 'the station scopes (env + master bypass) are one withheld-aware predicate');
-A.ok(/Object\.keys\(CAP_REGISTRY\)[\s\S]{0,120}stationWithObject/.test(src), 'Full Power materializes every available built-in capability family');
+// anchored on the loop's own statement, not a character window: crew delegation (08a66992b) lengthened the guard
+A.ok(/for \(const objectType of Object\.keys\(CAP_REGISTRY\)\) \{\s*if \(objectType !== 'builder'[^\n]*add\(stationWithObject\(station, agentId, objectType\)/.test(src), 'Full Power materializes every available built-in capability family');
 A.ok(/exact: '\/api\/execution-profiles'/.test(src), 'backend exposes the authoritative profile/runtime catalog');
 A.ok(!/executionProfile\.physicalDesktopGranted[^\n]+remoteDesktopAuthorized\s*=/.test(src), 'profile data never mints the desktop lease');
 

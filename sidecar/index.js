@@ -13516,7 +13516,8 @@ function telegramFastLaneAgent() {
   const raw = String(ENV('TELEGRAM_FAST_LANE_AGENT') || saved || '').trim();
   if (!raw) return null;
   if (!agentRoster.has(raw)) {
-    if (!warned.has(raw)) { warned.add(raw); try { console.warn('[telegram] fast lane agent "' + raw + '" is not on the roster; using default routing'); } catch (_) {} }
+    // failNote shields its own console.warn, and the misconfiguration then shows in the diagnostics failopen summary too.
+    if (!warned.has(raw)) { warned.add(raw); failNote('telegram.fast_lane.unknown_agent', new Error('fast lane agent "' + raw + '" is not on the roster; using default routing')); }
     return null;
   }
   return raw;
@@ -30351,7 +30352,8 @@ async function handleAutonomyPosture(req, res) {
   // Rail-only re-arm (resumeRail:true, e.g. the autonomy.set tool): resets the 24-hour rail tally WITHOUT lifting any E-STOP.
   // Computed before any halt lifts below, and refused while any E-STOP stands (cron, night shift, loops or overseer).
   let railOnlyRequested = false;
-  try { railOnlyRequested = postureWritten && body.resumeRail === true && !haltStatus().halted; } catch (_) {}
+  // An unreadable halt status keeps railOnlyRequested false (fail-closed: no re-arm we cannot prove is allowed), but it is noted.
+  try { railOnlyRequested = postureWritten && body.resumeRail === true && !haltStatus().halted; } catch (e) { failNote('unattended.rail_only.halt_status', e); }
   let beliefsAdmitted = true, beliefsReason = '', beliefsForgotten = [];
   try { const w = commanderPosture.set(posture, body.beliefs); beliefsAdmitted = w.beliefsAdmitted; beliefsReason = w.reason; beliefsForgotten = w.forgotten; }
   catch (e) {
