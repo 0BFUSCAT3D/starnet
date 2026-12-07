@@ -70,6 +70,61 @@
     e.code = 'cli_safeguards_refusal'; e.cliSafeguardsRefusal = true;
     return e;
   }
+  /* RUNAWAY OUTPUT GUARD (release 0.15.8). `claude -p` runs with no tools, so nothing ends a turn but the model itself,
+     and a model can start writing the tool results it never received. Run ed822d70 wrote fabricated <tool_result> /
+     transcript text for minutes until tokensOut hit 128,000 (and then drew the safeguards refusal); run d9178886 streamed
+     a pseudo-call named tool_result until the loop killed it as tool_args_runaway at 207 KB. makeTurn ends such a turn
+     on the delta that shows it:
+       1. FABRICATED RESULT: prose that opens (or closes) a <tool_result> tag at the start of a line, outside a ``` fence,
+          or a call announced as `tool_result`. Only what the call splitter hands out as PROSE is read, so a file a real
+          call writes may contain the tag; a sentence that merely names tool_result, or shows the tag in code, is prose.
+       2. OUTPUT CAP: this turn's output passes the per-turn cap (RUNAWAY CAP in makeClaudeCliProvider).
+     Either throws a cli_output_runaway error from the turn: its child is killed, and stream() resends the same turn ONCE
+     on a fresh child through the SAFEGUARDS REFUSAL loop (same REFUSAL_RETRY_BUDGET, same bounded for-loop, no
+     credential rotation, no recursion). A second runaway, or one after text or a call had already reached the loop
+     (a resend would duplicate it), is final. */
+  const RESULT_TAG_RE = /^[ \t]*<\/?(?:[A-Za-z_][\w-]*:)?tool_results?(?=[\s>\/])/;
+  const RESULT_CALL_RE = /^(?:[A-Za-z_][\w-]*:)?tool_results?$/i;
+  const FENCE_LINE_RE = /^[ \t]*(?:```|~~~)/;
+  // RUNAWAY CAP: default and override names (the value and its reasoning are at RUNAWAY CAP in makeClaudeCliProvider)
+  const RUNAWAY_CAP_DEFAULT = 32000;
+  const RUNAWAY_CAP_ENV = 'STARNET_CLI_MAX_TURN_OUTPUT_TOKENS';
+  const RUNAWAY_CAP_ENV_ALIAS = 'SKYNET_CLI_MAX_TURN_OUTPUT_TOKENS';
+  // watches streamed prose line by line; push(text) -> true once a line opens a <tool_result> outside a fence
+  function makeResultTagWatch() {
+    let line = '', fence = false;
+    const hit = l => !fence && RESULT_TAG_RE.test(l);
+    return {
+      push(s) {
+        s = String(s == null ? '' : s);
+        let i;
+        while ((i = s.indexOf('\n')) >= 0) {
+          line += s.slice(0, i); s = s.slice(i + 1);
+          if (hit(line)) return true;
+          if (FENCE_LINE_RE.test(line)) fence = !fence;
+          line = '';
+        }
+        line += s;
+        return hit(line);   // a partial line is checked too: the abort must not wait for a newline
+      }
+    };
+  }
+  function runawayError(kind, detail) {
+    const e = new Error('Claude Code runaway output: ' + String(detail || kind).slice(0, 300));
+    e.code = 'cli_output_runaway'; e.cliOutputRunaway = true; e.runawayKind = kind;
+    return e;
+  }
+  /* The FINAL runaway error. errorClass has no runaway class, and an unclassified error is `unknown`, which the loop
+     resends for ~105 s: the same prompt tends to run away the same way and every attempt bills while it streams. A 400
+     files it as format_error (the model's output was malformed; not retryable, no rotation, no fallback), and
+     ownMessage keeps this sentence as the one the Commander reads. */
+  function finalRunawayError(e, attempt, shown) {
+    const what = e && e.runawayKind === 'output_cap' ? 'its reply passed the per-turn output cap' : 'its reply began writing tool results it never received';
+    const f = new Error('Claude Code was stopped: ' + what + (attempt > 1 ? ', again on a fresh session' : ' after part of the reply had streamed')
+      + '. The turn was not run further. ' + String((e && e.message) || '').replace(/^Claude Code runaway output:\s*/, '').slice(0, 300));
+    f.status = 400; f.code = 'cli_output_runaway'; f.ownMessage = true; f.cliRunawayAttempts = attempt; f.runawayKind = e && e.runawayKind;
+    return f;
+  }
   const DEFAULT_CONTEXT = 200000;
   /* What `claude --model` runs on a subscription sign-in — every id here was proven live 2026-09-29 (a one-line call
      each; the CLI answered on exactly that model). Named models first; the `[1m]` ids are the CLI's own 1M-context
@@ -978,12 +1033,22 @@
         raw: '',       // every text delta exactly as the CLI streamed it: what a persistent child keeps as this reply
         rest: '',      // what the model wrote past its call block inside the delta that ended it
         shown: '', calls: [],   // what this turn handed the loop (its text, its calls): the reply the loop records
-        compacted: false        // the CLI folded its own history: a persistent child no longer holds StarNet's
+        compacted: false,       // the CLI folded its own history: a persistent child no longer holds StarNet's
+        capChars: 0,            // every delta this turn streamed (text, thinking, json): what the RUNAWAY CAP counts
+        runaway: null           // RUNAWAY OUTPUT GUARD: the error this turn was stopped with, once it was
       };
+      const resultWatch = makeResultTagWatch();
+      const flagRunaway = (kind, detail) => { if (!t.runaway) t.runaway = runawayError(kind, detail); };
       function emitSplit(part, out) {
         for (const it of part.items) {
-          if (it.text != null) { if (it.text) { t.sawText = true; t.shown += it.text; out.push({ type: 'text', delta: it.text }); } continue; }
+          if (t.runaway) break;   // nothing past the runaway reaches the loop
+          if (it.text != null) {
+            if (it.text && resultWatch.push(it.text)) { flagRunaway('tool_result', 'it began writing a <tool_result> block it never received'); break; }
+            if (it.text) { t.sawText = true; t.shown += it.text; out.push({ type: 'text', delta: it.text }); }
+            continue;
+          }
           if (it.start) {
+            if (RESULT_CALL_RE.test(String(it.start).trim())) { flagRunaway('tool_result', 'it began a pseudo-call named ' + String(it.start).trim().slice(0, 60)); break; }
             open = { index: t.callIndex++, name: it.start };
             t.calls[open.index] = { id: callId(open.index), name: it.start, args: '' };
             out.push({ type: 'tool_start', index: open.index, id: callId(open.index), name: it.start });
@@ -992,6 +1057,7 @@
           const was = open; open = null;
           const call = it.kind === 'invoke' ? invokeCall(was ? was.name : '', it.body, props[was ? was.name : ''], it.closed)
             : (parseCall(it.body) || (was ? looseCall(it.body, was.name) : null));
+          if (call && !was && RESULT_CALL_RE.test(String(call.name || '').trim())) { flagRunaway('tool_result', 'it wrote a pseudo-call named ' + String(call.name).trim().slice(0, 60)); break; }
           if (!call) { const txt = CALL_OPEN + it.body + (it.closed ? CALL_CLOSE : ''); t.sawText = true; t.shown += txt; out.push({ type: 'text', delta: txt }); continue; }
           const index = was ? was.index : t.callIndex++;
           if (!was) { t.calls[index] = { id: callId(index), name: call.name, args: '' }; out.push({ type: 'tool_start', index, id: callId(index), name: call.name }); }
@@ -1001,6 +1067,12 @@
         }
         return out;
       }
+      // RUNAWAY CAP: the stream's own output count when it gives one, else ~4 characters a token (stopChunks' floor)
+      const capCheck = () => {
+        if (t.runaway || !(runawayCapTokens > 0)) return;
+        const tokens = Math.max(Number(t.streamUsage && t.streamUsage.output_tokens) || 0, Math.ceil(t.capChars / 4));
+        if (tokens > runawayCapTokens) flagRunaway('output_cap', 'this turn passed ' + runawayCapTokens + ' output tokens (' + RUNAWAY_CAP_ENV + ')');
+      };
       t.line = function (j) {
         const out = [];
         if (j.type === 'system' && j.subtype === 'init') { t.apiKeySource = j.apiKeySource == null ? null : String(j.apiKeySource); if (typeof j.model === 'string' && j.model) t.servedModel = j.model; }
@@ -1008,18 +1080,27 @@
         else if (j.type === 'stream_event' && j.event && j.event.type === 'content_block_delta' && j.event.delta && j.event.delta.type === 'text_delta') {
           const text = String(j.event.delta.text || '');
           t.outChars += text.length;
+          t.capChars += text.length;
           t.raw += text;
           const part = splitter.push(j.event.delta.text);
           emitSplit(part, out);
           if (part.stop) { t.blockDone = true; t.rest = part.rest || ''; }
+          capCheck();
+        } else if (j.type === 'stream_event' && j.event && j.event.type === 'content_block_delta' && j.event.delta) {
+          // thinking / signature / json deltas: output this turn is spending, which the cap counts too
+          const d = j.event.delta;
+          t.capChars += String(d.thinking || d.partial_json || d.text || '').length;
+          capCheck();
         } else if (j.type === 'stream_event' && j.event && j.event.type === 'message_start') {
           t.streamUsage = Object.assign({}, j.event.message && j.event.message.usage);
           if (j.event.message && typeof j.event.message.model === 'string' && j.event.message.model) t.servedModel = j.event.message.model;
         }
-        else if (j.type === 'stream_event' && j.event && j.event.type === 'message_delta' && j.event.usage) t.streamUsage = Object.assign(t.streamUsage || {}, j.event.usage);
+        else if (j.type === 'stream_event' && j.event && j.event.type === 'message_delta' && j.event.usage) { t.streamUsage = Object.assign(t.streamUsage || {}, j.event.usage); capCheck(); }
         else if (j.type === 'assistant' && j.error) t.apiError = String(j.error);
         else if (j.type === 'rate_limit_event') rateLimitSeen(j.rate_limit_info);
         else if (j.type === 'result') t.result = j;
+        // the turn's reader kills its child in its `finally` (one-shot: killTree; persistent: closeSession 'runaway')
+        if (t.runaway) throw t.runaway;
         return out;
       };
       // `billed.total_cost_usd` is what THIS turn cost (a persistent child's result line carries its running total)
@@ -1119,6 +1200,7 @@
         }
         if (!t.sawText && t.callIndex === 0 && typeof result.result === 'string') yield* emitSplit(splitter.push(result.result), []);
         yield* emitSplit(splitter.end(), []);
+        if (t.runaway) throw t.runaway;
         yield t.usageChunk(billed);
         yield { type: 'done', finishReason: t.callIndex > 0 ? 'tool_calls' : provider.normalizeFinish(result.stop_reason), truncated: false };
       };
@@ -1178,18 +1260,23 @@
           if (held) { yield foldUsage(carried, held); carried = null; held = null; }
           return;
         } catch (e) {
-          if (!isRefusalError(e)) { if (held) yield foldUsage(carried, held); throw e; }
+          // RUNAWAY OUTPUT GUARD (top of file): rides this same bounded resend, with its own final error
+          const runaway = !!(e && e.cliOutputRunaway === true);
+          if (!runaway && !isRefusalError(e)) { if (held) yield foldUsage(carried, held); throw e; }
+          // a runaway was cut before its result line: book what the stream itself says it spent (stopChunks' estimate)
+          if (runaway && !held && box.turn && typeof box.turn.stopChunks === 'function') held = box.turn.stopChunks(req.model)[0];
           carried = held ? foldUsage(carried, held) : carried;
-          discardRefused(box);   // the flagged session is never reused, whatever happens next
+          discardRefused(box, runaway ? 'runaway' : 'refusal');   // the flagged session is never reused, whatever happens next
           if (req.signal && req.signal.aborted) { if (carried) yield carried; return; }
           if (shown || attempt >= maxAttempts) {
             if (carried) yield carried;
+            if (runaway) throw finalRunawayError(e, attempt, shown);
             const blocked = new Error('Claude Code refused this message' + (attempt > 1 ? ' again on a fresh session' : ' after part of the reply had streamed')
               + ' (content policy): ' + String((e && e.message) || '').replace(/^Claude Code safeguards refusal:\s*/, '').slice(0, 400));
             blocked.code = 'content_policy_blocked'; blocked.cliRefusalAttempts = attempt;
             throw blocked;
           }
-          noteRefusalRetry(req, attempt, box);
+          noteRefusalRetry(req, attempt, box, runaway ? e.runawayKind || 'runaway' : '');
         }
       }
     }
@@ -1216,22 +1303,25 @@
       });
       return Object.assign({}, b, { usage });
     }
-    // The refused child goes now: killed (whole tree) and dropped, so no later turn of this run can ride it.
-    function discardRefused(box) {
+    // The refused (or runaway) child goes now: killed (whole tree) and dropped, so no later turn of this run can ride it.
+    function discardRefused(box, why) {
       const s = box && box.session;
       if (!s) return;   // a one-shot child is already ended by its own turn's finally
-      closeSession(s, 'refusal', true);
+      closeSession(s, why || 'refusal', true);
       if (session === s) session = null;
     }
     /* THE RETRY ON THE RECORD. claude-cli.js has no run emitter; its diagnostics are the failopen tally (per-tag count +
        redacted warn: /api/diagnostics `swallowed`, station.inspect), persistStats() and the STARNET_CLAUDE_CLI_PERSIST_LOG
-       line. The retry goes to all three as { type:'provider_refusal_retry', runId, attempt, oldPid }. */
-    function noteRefusalRetry(req, attempt, box) {
-      const rec = { type: 'provider_refusal_retry', runId: req.runId == null ? '' : String(req.runId), attempt, oldPid: box && box.childPid != null ? box.childPid : null };
-      const list = stats.refusalRetries || (stats.refusalRetries = []);
+       line. The retry goes to all three as { type:'provider_refusal_retry', runId, attempt, oldPid }; a RUNAWAY OUTPUT
+       GUARD resend as { type:'provider_runaway_retry', runId, attempt, oldPid, kind } (persistStats().runawayRetries). */
+    function noteRefusalRetry(req, attempt, box, runawayKind) {
+      const rec = { type: runawayKind ? 'provider_runaway_retry' : 'provider_refusal_retry', runId: req.runId == null ? '' : String(req.runId), attempt, oldPid: box && box.childPid != null ? box.childPid : null };
+      if (runawayKind) rec.kind = runawayKind;
+      const field = runawayKind ? 'runawayRetries' : 'refusalRetries';
+      const list = stats[field] || (stats[field] = []);
       list.push(rec); while (list.length > 16) list.shift();
-      failNote('claudecli.provider_refusal_retry', new Error(JSON.stringify(rec)));
-      plog('safeguards refusal on child ' + rec.oldPid + ': discarded; retrying the same turn on a fresh child (attempt ' + (attempt + 1) + ')');
+      failNote('claudecli.' + rec.type, new Error(JSON.stringify(rec)));
+      plog((runawayKind ? 'runaway output (' + runawayKind + ')' : 'safeguards refusal') + ' on child ' + rec.oldPid + ': discarded; retrying the same turn on a fresh child (attempt ' + (attempt + 1) + ')');
     }
 
     // ONE-SHOT: one `claude -p` child for one turn (STARNET_CLAUDE_CLI_PERSIST=0 runs every turn this way).
@@ -1368,6 +1458,21 @@
     const envOf = k => String(host.env[k] == null ? '' : host.env[k]).trim();
     const persistOn = opts.persist != null ? !!opts.persist : envOf('STARNET_CLAUDE_CLI_PERSIST') !== '0';
     const persistIdleMs = Number(opts.persistIdleMs) > 0 ? Number(opts.persistIdleMs) : (Number(envOf('STARNET_CLAUDE_CLI_PERSIST_IDLE_MS')) > 0 ? Number(envOf('STARNET_CLAUDE_CLI_PERSIST_IDLE_MS')) : 300000);
+    /* RUNAWAY CAP (RUNAWAY OUTPUT GUARD, top of file): the most output one turn may stream before its child is stopped.
+       Default 32,000 tokens, a quarter of the 128,000 that run ed822d70 burned on fabricated results. Why that number:
+       an ordinary agent turn (prose plus a few calls) is a few thousand tokens; the largest legitimate turn is one
+       file-sized call, and 32,000 tokens is about 128 KB of text at the ~4 characters a token the cap counts with,
+       which leaves room for a large single-file write. A runaway that slips past the tag check is now cut at a
+       quarter of the old cost, and the one resend bounds the worst case at ~64,000 tokens per turn. A turn that truly
+       needs more is better split into steps than resent whole. Override: STARNET_CLI_MAX_TURN_OUTPUT_TOKENS (or the
+       SKYNET_ alias) = a positive integer, or 0 to turn the cap off; opts.maxTurnOutputTokens wins over both (tests). */
+    const runawayCapTokens = (() => {
+      const pick = v => { const s = String(v == null ? '' : v).trim(); if (!/^\d+$/.test(s)) return null; return Math.floor(Number(s)); };
+      const fromOpts = pick(opts.maxTurnOutputTokens);
+      if (fromOpts != null) return fromOpts;
+      const fromEnv = pick(envOf(RUNAWAY_CAP_ENV)) != null ? pick(envOf(RUNAWAY_CAP_ENV)) : pick(envOf(RUNAWAY_CAP_ENV_ALIAS));
+      return fromEnv != null ? fromEnv : RUNAWAY_CAP_DEFAULT;
+    })();
     const endGraceMs = Number(opts.persistEndGraceMs) > 0 ? Number(opts.persistEndGraceMs) : 3000;   // a reply's own end_turn after its block
     const PIPE_DRAIN_MS = Number(opts.persistPipeDrainMs) > 0 ? Number(opts.persistPipeDrainMs) : 2000;   // 'exit' seen, no 'close' yet: how long the pipes may still drain
     let session = null, sessionSeq = 0;
@@ -1792,7 +1897,7 @@
         for (const ev of out) yield ev;
       } finally {
         settle();
-        if (!clean) closeSession(s, 'turn');   // a turn that did not end cleanly takes its child with it
+        if (!clean) closeSession(s, T.runaway ? 'runaway' : 'turn');   // a turn that did not end cleanly takes its child with it
       }
     }
 
@@ -1839,5 +1944,6 @@
     };
   }
 
-  return { makeClaudeCliProvider, makeCliHost, effortAsSent, CLI_DEFAULT_EFFORT, _internals: { buildPrompt, makeCallSplitter, parseCall, invokeCall, estimateUsd, toolsPrompt, toolLines, MODELS, replayLedger: REPLAY, REPLAY_NOTE } };
+  return { makeClaudeCliProvider, makeCliHost, effortAsSent, CLI_DEFAULT_EFFORT, _internals: { buildPrompt, makeCallSplitter, parseCall, invokeCall, estimateUsd, toolsPrompt, toolLines, MODELS, replayLedger: REPLAY, REPLAY_NOTE,
+    makeResultTagWatch, RUNAWAY_CAP_DEFAULT, RUNAWAY_CAP_ENV, RUNAWAY_CAP_ENV_ALIAS } };
 });
