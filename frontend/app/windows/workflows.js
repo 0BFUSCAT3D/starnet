@@ -227,10 +227,11 @@ const WorkflowsWindow = (() => {
   }
   function tickLive() {
     if (!alive() || !(S.out || runningJob())) { if (liveTimer) { clearInterval(liveTimer); liveTimer = 0; } return; }
+    if (typeof document !== 'undefined' && document.hidden) return;   // PERF (style-recalc): nothing to paint on a hidden page
     const f = floor(), line = lineOf(f, S.line), n = body.querySelector('#wfw-live');
     if (!line || !n) return;
     const now = liveNow(line);
-    n.textContent = now.text;
+    if (n.textContent !== now.text) n.textContent = now.text;   // PERF (style-recalc): write only a real change
     body.querySelectorAll('.wfw-map .wf-node[data-step]').forEach(t => t.classList.toggle('working', t.dataset.step === now.id));
   }
   function startLive() { if (!liveTimer) { liveTimer = setInterval(tickLive, 1000); ownTimers(); } }

@@ -1941,3 +1941,11 @@ test/loop.tool-args-local-endpoint.test.js
 test/granted-context.approval-line.test.js
 test/browser-signin-survives.test.js
 test/group-idbar-no-face.test.js
+test/perf-style-recalc-chat.test.js
+test/perf-style-recalc-needsyou.test.js
+test/perf-style-recalc-workflows.test.js
+test/perf-style-recalc-hudmode.test.js
+test/perf-style-recalc-warroom.test.js
+test/perf-style-recalc-dockglow.test.js
+test/perf-style-recalc-delegated.test.js
+test/perf-style-recalc-motion.test.js

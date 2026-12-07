@@ -335,6 +335,11 @@ const StationUI = typeof document === 'undefined' ? {} : (() => {
      text changes — the state a loop decorates stays exactly what the harness reported. A hidden page needs none
      of this (the browser stops animating it). */
   const REST_AFTER_MS = 2500;
+  // PERF (style-recalc, 2026-12-06): document.getAnimations() flushes pending style before it answers, and the sweep
+  // ran it every second for as long as the window sat at rest. Now it scans once on entering rest, then at most every
+  // REST_RESCAN_MS (to catch a loop that started meanwhile); waking still happens at once on focus/pointer/key.
+  const REST_RESCAN_MS = 5000;
+  let lastRestScan = -Infinity;
   let motionRestClock = 0, motionEngagedUntil = 0;
   const restingAnims = new Set();
   function motionAtRest() {
@@ -345,7 +350,10 @@ const StationUI = typeof document === 'undefined' ? {} : (() => {
     restingAnims.clear();
   }
   function motionSweep() {
-    if (!motionAtRest()) { if (restingAnims.size) motionWake(); return; }
+    if (!motionAtRest()) { lastRestScan = -Infinity; if (restingAnims.size) motionWake(); return; }
+    let nowMs = 0; try { nowMs = performance.now(); } catch (_) {}
+    if (nowMs - lastRestScan < REST_RESCAN_MS) return;
+    lastRestScan = nowMs;
     // a held loop whose node left the page (a finished run's card) is dropped, never kept alive all day
     for (const a of restingAnims) { const el = a.effect && a.effect.target; if (a.playState === 'idle' || !el || !el.isConnected) restingAnims.delete(a); }
     for (const a of document.getAnimations()) {

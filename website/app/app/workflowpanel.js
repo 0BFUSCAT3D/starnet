@@ -1922,8 +1922,10 @@ const WorkflowPanel = (() => {
   function tickLive() {
     const sr = H.sampleState ? H.sampleState() : null;
     if (!el || !sr || !sr.pending) { clearInterval(liveTimer); liveTimer = 0; markWorking(null); return; }
+    // PERF (style-recalc): a hidden page or a detached panel has nothing to paint
+    if ((typeof document !== 'undefined' && document.hidden) || el.isConnected === false) return;
     const now = liveNow(flow()), n = el.querySelector('#wf-send-live');
-    if (n) n.textContent = now.text;
+    if (n && n.textContent !== now.text) n.textContent = now.text;   // write only a real change
     markWorking(now.id);
   }
   function startLive() { if (!liveTimer) liveTimer = setInterval(tickLive, 1000); }
