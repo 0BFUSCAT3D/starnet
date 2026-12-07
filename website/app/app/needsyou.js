@@ -415,6 +415,12 @@ const NeedsYou = (() => {
      a row taller than the whole room scrolls inside it). "N more" counts the WAITS folded, so the header is always the
      waits shown plus N. Run after every build and on the 1 s heartbeat (TEXT SIZE and the rail's width change the room
      without a rebuild). Expanded, the list scrolls as before. */
+  // PERF (style-recalc, 2026-12-06): fitRows runs on the 1 s rail heartbeat. It used to un-hide every row, then read
+  // scrollHeight (a forced style + layout) and re-hide rows one at a time (another forced style + layout each) every
+  // second while anything waited — a full fold re-run with nothing changed. Now: rows that all fit cost only reads; a
+  // fold that is exactly as the last fit left it (same keys, same room, same row height, same rows hidden) is kept;
+  // anything else re-fits as before, and a row is only ever un-hidden when it really is hidden.
+  const fitMemo = typeof WeakMap === 'function' ? new WeakMap() : null;
   function fitRows(host) {
     if (!host || expanded || typeof host.querySelector !== 'function' || typeof host.querySelectorAll !== 'function') return;
     const lis = Array.from(host.querySelectorAll('li.ny-item[data-ny-key]'));
@@ -422,16 +428,23 @@ const NeedsYou = (() => {
     if (!lis.length || !more) return;
     // a kind's strip shows only over a row it holds: a kind whose rows all fold folds with them
     const secs = Array.from(host.querySelectorAll('.ny-sec')).map(sec => ({ sec, rows: typeof sec.querySelectorAll === 'function' ? Array.from(sec.querySelectorAll('li.ny-item[data-ny-key]')) : [] }));
-    lis.forEach(li => { li.hidden = false; });
     const waitsOf = li => Number(li.dataset && li.dataset.nyN) || 1;
     const total = Number(more.dataset && more.dataset.nyWaits) || 0;
-    let shown = lis.length, shownWaits = lis.reduce((s, li) => s + waitsOf(li), 0);
     const fold = () => {
       secs.forEach(x => { const off = !x.rows.some(li => !li.hidden); if (x.sec.hidden !== off) x.sec.hidden = off; });
-      const n = Math.max(0, total - shownWaits); more.hidden = n <= 0; const t = n + ' more'; if (more.textContent !== t) more.textContent = t;
+      const n = Math.max(0, total - shownWaits); if (more.hidden !== (n <= 0)) more.hidden = n <= 0; const t = n + ' more'; if (more.textContent !== t) more.textContent = t;
     };
+    const hiddenNow = lis.reduce((s, li) => s + (li.hidden ? 1 : 0), 0);
+    const overflow = () => host.scrollHeight > host.clientHeight + 1;
+    const sig = [total, host.clientWidth, host.clientHeight, lis[0].offsetHeight, lis.map(li => li.dataset && li.dataset.nyKey).join('|')].join('/');
+    const memo = fitMemo && fitMemo.get(host);
+    let shown = lis.length, shownWaits = lis.reduce((s, li) => s + waitsOf(li), 0);
+    if (!hiddenNow && !overflow()) { fold(); if (fitMemo) fitMemo.set(host, { sig, hidden: 0 }); return; }   // everything fits: reads only
+    if (memo && memo.sig === sig && memo.hidden === hiddenNow) return;   // the fold is exactly as the last fit left it
+    lis.forEach(li => { if (li.hidden) li.hidden = false; });
     fold();
     while (shown > 1 && host.scrollHeight > host.clientHeight + 1) { const li = lis[--shown]; li.hidden = true; shownWaits -= waitsOf(li); fold(); }
+    if (fitMemo) fitMemo.set(host, { sig, hidden: lis.length - shown });
   }
   /* THE ROWS NEVER MOVE WITH THE SECTION'S OWN SCROLL (review 10-16). The section reserves its scrollbar's gutter
      (pipglass.css: scrollbar-gutter: stable), and the gutter's width, measured here into --ny-gutter, is taken back out of
@@ -466,10 +479,12 @@ const NeedsYou = (() => {
     // NEEDS YOU belongs to the SESSIONS view: a render reached from any other view (a build landing, a STEP-IN opening, an
     // extension change, a dismiss from NOTIFICATIONS) keeps the block hidden there, and the next SESSIONS render rebuilds it.
     // The bell and NOTIFICATIONS read items() themselves, so they still follow.
-    if (!inSessionsView()) { host.hidden = true; lastShape = ''; return; }
+    if (!inSessionsView()) { if (!host.hidden) host.hidden = true; lastShape = ''; return; }
     const now = Date.now(), list = items(now), shape = shapeOf(list);
-    host.hidden = !list.length;
-    host.setAttribute('aria-label', list.length ? 'Needs you: ' + list.length + ' waiting' : 'Needs you');
+    // PERF (style-recalc): this runs on the 1 s rail heartbeat — write the host's flag and label only when they change
+    if (host.hidden !== !list.length) host.hidden = !list.length;
+    const label = list.length ? 'Needs you: ' + list.length + ' waiting' : 'Needs you';
+    if (typeof host.getAttribute !== 'function' || host.getAttribute('aria-label') !== label) host.setAttribute('aria-label', label);
     if (shape === lastShape) {
       // only time moved: update the ages in place, so the key the Commander is on keeps its focus
       const since = new Map(list.map(i => [i.key, i.since]));

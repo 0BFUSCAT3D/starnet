@@ -486,6 +486,18 @@
   const $ = id => (doc ? doc.getElementById(id) : null);
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const setText = (n, v) => { const t = String(v == null ? '' : v); if (n.textContent !== t) n.textContent = t; };
+  // PERF (style-recalc, 2026-12-06): the HUD re-renders every second; every per-card write below is compare-first so a
+  // tick that only moves a clock touches only that clock. Colour keeps the last value WE wrote (the engine normalises
+  // style.color to rgb(), so reading it back would never match and would re-write every tick).
+  const setAttr = (n, k, v) => { const s = String(v); if (n.getAttribute(k) !== s) n.setAttribute(k, s); };
+  const setData = (n, k, v) => { const s = String(v); if (n.dataset[k] !== s) n.dataset[k] = s; };
+  const setFlag = (n, k, v) => { const b = !!v; if (n[k] !== b) n[k] = b; };
+  const setColor = (n, c) => {
+    const want = c || '';
+    if (n.__hudColor === want) return;
+    n.__hudColor = want;
+    if (want) n.style.color = want; else n.style.removeProperty('color');
+  };
 
   function roster() {
     try { return (typeof App !== 'undefined' && App.agents) ? (App.agents() || []) : []; } catch (_) { return []; }
@@ -585,20 +597,20 @@
 
   function patchCard(card, it) {
     card.item = it;
-    card.node.dataset.state = it.state;
+    setData(card.node, 'state', it.state);
     setText(card.agent, it.name);
-    if (it.color) card.agent.style.color = it.color; else card.agent.style.removeProperty('color');
+    setColor(card.agent, it.color);
     setText(card.status, it.status + (it.time ? ' · ' + it.time : ''));
     setText(card.task, it.task);
     setText(card.result, it.result || noResultWords(it));
     setText(card.tools, it.tools.length ? 'Tools used: ' + it.tools.join(', ') : '');
     setText(card.outputs, it.outputs.map(o => 'Output: ' + o).join('\n'));
     setText(card.directions, it.directions.join('\n'));
-    card.controls.hidden = !(it.canSteer || it.canStop);
-    card.input.hidden = card.send.hidden = !it.canSteer;
-    card.stop.hidden = !it.canStop;
-    card.send.disabled = card.stop.disabled = card.pending;
-    card.node.setAttribute('aria-label', it.name + ' · ' + it.status + (it.time ? ' ' + it.time : '') + ': ' + it.task);
+    setFlag(card.controls, 'hidden', !(it.canSteer || it.canStop));
+    setFlag(card.input, 'hidden', !it.canSteer); setFlag(card.send, 'hidden', !it.canSteer);
+    setFlag(card.stop, 'hidden', !it.canStop);
+    setFlag(card.send, 'disabled', card.pending); setFlag(card.stop, 'disabled', card.pending);
+    setAttr(card.node, 'aria-label', it.name + ' · ' + it.status + (it.time ? ' ' + it.time : '') + ': ' + it.task);
   }
 
   /* ---------------- WIDGET: the HUD at its smallest ----------------
@@ -774,23 +786,23 @@
         v = { node, dot, name, clock, step };
         w.map.set(tile.agentId, v);
       }
-      v.node.setAttribute('data-agent', tile.agentId);
-      v.node.dataset.state = down ? 'fault' : tile.state;
+      setAttr(v.node, 'data-agent', tile.agentId);
+      setData(v.node, 'state', down ? 'fault' : tile.state);
       v.node.classList.toggle('on', tile.agentId === watch);
-      v.dot.className = 'dot' + (tile.state === 'ask' ? ' alert' : '');
+      const dotCls = 'dot' + (tile.state === 'ask' ? ' alert' : ''); if (v.dot.className !== dotCls) v.dot.className = dotCls;
       setText(v.name, tile.name);
-      if (tile.color) v.name.style.color = tile.color; else v.name.style.removeProperty('color');
+      setColor(v.name, tile.color);
       setText(v.clock, down ? 'NO LINK' : tile.working ? fmtClock(t - tile.startedAt) : 'ALL QUIET');
       setText(v.step, down ? 'The station is not answering' : tile.step);
-      v.node.setAttribute('aria-label', tile.name + (tile.working ? ' · ' + tile.step + ' · running ' + fmtClock(t - tile.startedAt) : ' · all quiet · ' + tile.step) + '. Watch');
-      v.node.title = 'Watch ' + tile.name;
+      setAttr(v.node, 'aria-label', tile.name + (tile.working ? ' · ' + tile.step + ' · running ' + fmtClock(t - tile.startedAt) : ' · all quiet · ' + tile.step) + '. Watch');
+      setAttr(v.node, 'title', 'Watch ' + tile.name);
       const want = prev ? prev.nextSibling : w.rows.firstChild;
       if (want !== v.node) w.rows.insertBefore(v.node, want);
       prev = v.node;
     }
     for (const [id, v] of w.map) if (!keep.has(id)) { v.node.remove(); w.map.delete(id); }
-    w.more.hidden = !plan.more;
-    if (plan.more) { setText(w.more, '+' + plan.more + ' MORE WORKING'); w.more.setAttribute('aria-label', plan.more + ' more agents working. Open activity'); }
+    setFlag(w.more, 'hidden', !plan.more);
+    if (plan.more) { setText(w.more, '+' + plan.more + ' MORE WORKING'); setAttr(w.more, 'aria-label', plan.more + ' more agents working. Open activity'); }
     fitWidget();
   }
 
@@ -1040,7 +1052,9 @@
     poll(); pollHistory();
     S.pollT = root.setInterval(poll, POLL_MS);
     S.histT = root.setInterval(pollHistory, HISTORY_MS);
-    S.tickT = root.setInterval(render, 1000);   // clocks + "ago" words only; no data invented between polls
+    // clocks + "ago" words only; no data invented between polls. PERF (style-recalc): a hidden page skips the tick (the next
+    // poll repaints on return)
+    S.tickT = root.setInterval(() => { if (!doc.hidden) render(); }, 1000);
     announceLayout();
     return invoke('starnet_hud_set', { active: true, pinned: S.pinned, rect: prefs.rect })
       // a remembered rect the shell cannot take must never strand the HUD layout in a full-size window

@@ -51,7 +51,7 @@
     const thinking = (($('#chat-status') || {}).textContent || '').toLowerCase().indexOf('think') >= 0;
     for (const row of rows) {
       const d = row.querySelector('.dot'); if (!d) continue;
-      // this tick runs ~3x/sec for the app's lifetime, so keep it cheap: read the agent id straight off the
+      // this tick runs once a second (PollGate) for the app's lifetime, so keep it cheap: read the agent id straight off the
       // row (StationUI stamps data-agent-id) instead of a second querySelector + string slice, and only touch
       // the DOM when the class actually changes (no redundant style invalidation every tick).
       const id = row.dataset.agentId || '';
@@ -101,7 +101,7 @@
   /* ---------------- CAMERA MODE chip (honest cinecam / follow-lock readout) ---------------- */
   // The idle cinecam + session follow-lock live in world.js (World.cameraMode). This chip is the diegetic
   // security-feed readout: "● AUTO CAM" while the idle director drives, "● TRACKING" while a session lock
-  // trails the picked agent, hidden while the Commander owns the camera. Pure read on the 300ms tick —
+  // trails the picked agent, hidden while the Commander owns the camera. Pure read on the 1 s tick —
   // it asserts only real client camera state, and only when that state is live.
   function buildCamMode() {
     const hud = $('#stage-wrap .cam-hud');
@@ -128,7 +128,12 @@
     // (chat.js permissionRow), classic-harness style, in the conversation flow where the agent paused.
     buildCinema();
     buildCamMode();
-    tick(); setInterval(tick, 300);
+    // PERF (style-recalc, 2026-12-06): was setInterval(tick, 300) for the app's lifetime, hidden or not. A status lamp
+    // needs no more than one look a second: through PollGate it is 1 s while anyone can see the page, the 30 s floor
+    // while away, and one beat at once on return. Every write below is already compare-first.
+    tick();
+    if (typeof PollGate !== 'undefined' && PollGate.every) PollGate.every(tick, { ms: 1000, immediate: false });
+    else setInterval(() => { if (!document.hidden) tick(); }, 1000);
   }
   function tick() { try { tickCrew(); } catch (_) {} try { tickCamMode(); } catch (_) {} }
   if (document.readyState !== 'loading') boot();

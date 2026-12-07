@@ -414,16 +414,52 @@ const Delegated = (() => {
   // a worker's answer is untrusted output: rendered through COMMS' safe prose renderer, never raw HTML
   function hydrate(card) {
     card.querySelectorAll('[data-dg-answer]').forEach(el => {
-      const rec = receipts.get(el.dataset.dgAnswer), text = rec && rec.data ? rec.data.answer : '';
-      const ws = typeof Workstreams !== 'undefined' && Workstreams.get(el.dataset.dgAnswer);
-      const agentId = (rec && rec.data && rec.data.agentId) || (ws && ws.agentId) || 'agent';
-      const projectRoot = rec && rec.data && rec.data.projectRoot != null ? rec.data.projectRoot : (ws && ws.projectRoot) || '';
-      const scope = 'delegated:' + el.dataset.dgAnswer + ':' + ((rec && rec.runId) || '') + ':' + agentId + ':' + projectRoot;
+      const { text, agentId, projectRoot, scope } = answerOf(el);
       if (typeof Chat !== 'undefined' && Chat.renderProse) {
         if (el.__proseSource !== text || el.__dgScope !== scope) Chat.renderProse(el, text, { files: Chat.workspaceFileRefs ? Chat.workspaceFileRefs(agentId, scope, projectRoot) : undefined });
         el.__dgScope = scope;
       } else el.textContent = text;
     });
+  }
+  // what an answer slot shows: one source for hydrate and for the repaint's "will anything change?" check
+  function answerOf(el) {
+    const rec = receipts.get(el.dataset.dgAnswer), text = rec && rec.data ? rec.data.answer : '';
+    const ws = typeof Workstreams !== 'undefined' && Workstreams.get(el.dataset.dgAnswer);
+    const agentId = (rec && rec.data && rec.data.agentId) || (ws && ws.agentId) || 'agent';
+    const projectRoot = rec && rec.data && rec.data.projectRoot != null ? rec.data.projectRoot : (ws && ws.projectRoot) || '';
+    const scope = 'delegated:' + el.dataset.dgAnswer + ':' + ((rec && rec.runId) || '') + ':' + agentId + ':' + projectRoot;
+    return { text, agentId, projectRoot, scope };
+  }
+  /* PERF (style-recalc, 2026-12-06): would settle() change this card at all? The live 1 s ticker repaints EVERY batch card in
+     the conversation while ANY worker runs, and each existing card went through Chat.reshapeRow -> SteadyView.reshape, which
+     forces several synchronous style + layout flushes (its reads, a provisional margin write, a read, a write, a remeasure)
+     even when nothing in the card moves — a finished batch never does. The 2026-12-06 WebContent sample puts getClientRects
+     at ~74% of the main thread, reached from timers AND event listeners. This mirrors settle() exactly (anchor move, html,
+     clocks, answers, inspectors); only a repaint that would write nothing skips the reshape. Anything that can change the
+     card's shape still goes through reshape, so the held-view fix (2026-12-05) is untouched. */
+  function cardWillChange(log, card, b, parentId, html) {
+    const anchor = anchorFor(log, b.at);
+    if (anchor && anchor !== card && anchor.nextElementSibling !== card) return true;
+    if (card.dataset.dgHtml !== html) return true;
+    for (const r of b.rows) {
+      const clockNode = Array.from(card.querySelectorAll('[data-dg-clock]')).find(n => n.dataset.dgClock === r.ws.id);
+      if (!clockNode) continue;
+      const st = stateOf(r, parentId, b.lead), text = st.t && (st.cls === 'working' || st.cls === 'done') ? ' · ' + st.t : '';
+      if (clockNode.textContent !== text) return true;
+    }
+    const hasProse = typeof Chat !== 'undefined' && Chat.renderProse;
+    for (const el of Array.from(card.querySelectorAll('[data-dg-answer]'))) {
+      const a = answerOf(el);
+      if (hasProse ? (el.__proseSource !== a.text || el.__dgScope !== a.scope) : el.textContent !== a.text) return true;
+    }
+    if (typeof Chat !== 'undefined' && Chat.appendConsentDetails) {
+      for (const host of Array.from(card.querySelectorAll('[data-dg-inspect]'))) {
+        if (host.childNodes.length) continue;
+        const r = findRow(host.dataset.dgInspect), p = r && askOf(r, parentId);
+        if (p && String(p.promptId) === host.dataset.dgPrompt) return true;
+      }
+    }
+    return false;
   }
   function hydrateInspectors(card, parentId) {
     card.querySelectorAll('[data-dg-inspect]').forEach(host => {
@@ -456,36 +492,47 @@ const Delegated = (() => {
     log.querySelectorAll(':scope > .dg-line').forEach(n => { if (n.dataset.dgParent !== parentId || !keepKeys.has(n.dataset.dgBatch)) n.remove(); });
     for (const b of list) {
       let card = Array.from(log.querySelectorAll(':scope > .dg-line')).find(n => n.dataset.dgBatch === b.lead);
-      if (!card) {
+      const fresh = !card;
+      if (fresh) {
         card = document.createElement('div'); card.className = 'dg-line'; card.dataset.dgBatch = b.lead; card.dataset.dgParent = parentId;
         card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'Delegated work');
         const anchor = anchorFor(log, b.at);
         if (anchor) anchor.after(card); else log.appendChild(card);
-      } else {
-        // made before the lead's reply landed (appended at the end), it settles under that reply once it exists
-        const anchor = anchorFor(log, b.at);
-        if (anchor && anchor !== card && anchor.nextElementSibling !== card) anchor.after(card);
       }
       const html = lineHtml(b, parentId);
-      if (card.dataset.dgHtml !== html) {
-        // keep the key the Commander is on (the 1s clock repaints a live card)
-        const focused = document.activeElement && card.contains(document.activeElement) ? document.activeElement : null;
-        const focusKey = focused ? keyOf(focused) : '';
-        const retained = new Map(Array.from(card.querySelectorAll('[data-dg-inspect], [data-dg-answer]')).map(n => [n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer, n]));
-        card.innerHTML = html; card.dataset.dgHtml = html;
-        card.querySelectorAll('[data-dg-inspect], [data-dg-answer]').forEach(n => {
-          const old = retained.get(n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer);
-          if (old) n.replaceWith(old);
-        });
-        if (focused && card.contains(focused) && focused.focus) focused.focus({ preventScroll: true });
-        else if (focusKey) { const again = card.querySelector(focusKey); if (again && again.focus) again.focus({ preventScroll: true }); }
-      }
-      // Clock-only ticks never replace the reader's disclosure, text selection, images or focused controls.
-      hydrate(card); hydrateInspectors(card, parentId);
-      for (const r of b.rows) {
-        const st = stateOf(r, parentId, b.lead), clockNode = Array.from(card.querySelectorAll('[data-dg-clock]')).find(n => n.dataset.dgClock === r.ws.id);
-        if (clockNode) { const text = st.t && (st.cls === 'working' || st.cls === 'done') ? ' · ' + st.t : ''; if (clockNode.textContent !== text) clockNode.textContent = text; }
-      }
+      const settle = () => {
+        if (!fresh) {
+          // made before the lead's reply landed (appended at the end), it settles under that reply once it exists
+          const anchor = anchorFor(log, b.at);
+          if (anchor && anchor !== card && anchor.nextElementSibling !== card) anchor.after(card);
+        }
+        if (card.dataset.dgHtml !== html) {
+          // keep the key the Commander is on (the 1s clock repaints a live card)
+          const focused = document.activeElement && card.contains(document.activeElement) ? document.activeElement : null;
+          const focusKey = focused ? keyOf(focused) : '';
+          const retained = new Map(Array.from(card.querySelectorAll('[data-dg-inspect], [data-dg-answer]')).map(n => [n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer, n]));
+          card.innerHTML = html; card.dataset.dgHtml = html;
+          card.querySelectorAll('[data-dg-inspect], [data-dg-answer]').forEach(n => {
+            const old = retained.get(n.hasAttribute('data-dg-inspect') ? 'ask:' + n.dataset.dgPrompt : 'answer:' + n.dataset.dgAnswer);
+            if (old) n.replaceWith(old);
+          });
+          if (focused && card.contains(focused) && focused.focus) focused.focus({ preventScroll: true });
+          else if (focusKey) { const again = card.querySelector(focusKey); if (again && again.focus) again.focus({ preventScroll: true }); }
+        }
+        // Clock-only ticks never replace the reader's disclosure, text selection, images or focused controls.
+        hydrate(card); hydrateInspectors(card, parentId);
+        for (const r of b.rows) {
+          const st = stateOf(r, parentId, b.lead), clockNode = Array.from(card.querySelectorAll('[data-dg-clock]')).find(n => n.dataset.dgClock === r.ws.id);
+          if (clockNode) { const text = st.t && (st.cls === 'working' || st.cls === 'done') ? ' · ' + st.t : ''; if (clockNode.textContent !== text) clockNode.textContent = text; }
+        }
+      };
+      /* THE CARD IS REDRAWN UNDER THE READER (the Commander, 2026-12-05: "it automatically scrolls up periodically"). Every
+         worker step rewrites its line and a long one wraps to two lines and back, so the card grew and shrank every few seconds.
+         Under a reader at the bottom each shrink clamped the view up (78 px a step, probe 12-05); above a reader each change slid
+         what they read (WebKit has no scroll anchoring). A redraw of a card already in the transcript holds the view. */
+      // PERF (style-recalc): a repaint that changes nothing in the card skips the reshape (and its forced layouts) entirely
+      if (!fresh && typeof Chat !== 'undefined' && Chat.reshapeRow && cardWillChange(log, card, b, parentId, html)) Chat.reshapeRow(card, settle);
+      else settle();
       // an unfolded receipt of a worker still running refreshes itself (its transcript grows as it works)
       for (const r of b.rows) {
         const rec = receipts.get(r.ws.id);

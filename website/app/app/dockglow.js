@@ -83,6 +83,14 @@ const DockGlow = (() => {
   }
 
   function tick() {
+    // PERF (style-recalc, 2026-12-06): this 500 ms poll ran two getClientRects() probes (inGame + dockOpen) on every tick for
+    // the app's lifetime, and each forces a synchronous style + layout of the page; the 2026-12-06 WebContent sample puts
+    // getClientRects-from-a-timer at ~20% of all samples. The probes only matter when the glow could show (an UNSEEN open
+    // gap) or is showing, so: a hidden page does nothing; with no glow up, SINCE stamped and every open gap already seen,
+    // the tick returns before any layout read. dockWasOpen is reset there so a later close never marks a gap that arrived
+    // after the Commander looked. Everything else runs exactly as before.
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!glowed && since != null && !unseen(openGaps()).length) { dockWasOpen = false; return; }
     // stand-down conditions (any true → no glow): not in-game, the tutorial is coaching, REFIT already open (it marks the
     // open gaps seen: the Commander is where the fix is made), or no UNSEEN gap. Otherwise glow the resolved dock entry.
     if (!inGame() || tutorialCoaching()) { clear(); return; }

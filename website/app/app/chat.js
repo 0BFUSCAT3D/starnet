@@ -353,10 +353,34 @@ const Chat = (() => {
   function ensureElapsedTimer() {
     renderElapsed();
     if (elapsedTimer) return;
-    elapsedTimer = setInterval(() => { renderElapsed(); if (!isBusy()) stopElapsedTimer(); }, 250);   // sub-second tick so seconds land on time
+    // PERF (style-recalc, 2026-12-06): one wake per displayed second, not four. The next wake is aimed just past the
+    // shown stream's next whole second (elapsedDelay), so the digits still land on time; a hidden page skips the paint
+    // (the visibilitychange hook repaints on return), and renderElapsed/renderPresence only write what changed.
+    const step = () => {
+      elapsedTimer = 0;
+      if (!isBusy()) { stopElapsedTimer(); return; }
+      if (!(typeof document !== 'undefined' && document.hidden)) renderElapsed();
+      elapsedTimer = setTimeout(step, elapsedDelay());
+    };
+    elapsedTimer = setTimeout(step, elapsedDelay());
+    armElapsedVisibility();
+  }
+  /** ms until the displayed elapsed rolls to its next whole second (+20 ms so the floor() has crossed it) */
+  function elapsedDelay() {
+    try {
+      if (!activeWs || typeof Channels === 'undefined' || !Channels.elapsedOf) return 1000;
+      const ms = Number(Channels.elapsedOf(activeWs.id, Date.now())) || 0;
+      return 1000 - (((ms % 1000) + 1000) % 1000) + 20;
+    } catch (_) { return 1000; }
+  }
+  let elapsedVisArmed = false;
+  function armElapsedVisibility() {
+    if (elapsedVisArmed || typeof document === 'undefined' || !document.addEventListener) return;
+    elapsedVisArmed = true;
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && elapsedTimer) { try { renderElapsed(); } catch (_) {} } });
   }
   function stopElapsedTimer() {
-    if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = 0; }
+    if (elapsedTimer) { clearTimeout(elapsedTimer); elapsedTimer = 0; }
     const ce = el('chat-elapsed'); if (ce && ce.firstChild) ce.textContent = '';
   }
 
@@ -423,8 +447,10 @@ const Chat = (() => {
     // Channels.pendingOf payload that renders the approval prompt, so this can never claim a pause that isn't real.
     const pend = runPendingOf(activeWs);
     const paused = !!pend;
-    card.classList.toggle('paused', paused);
-    const verb = card.querySelector('.cp-verb'); if (verb) verb.textContent = presenceVerb();
+    // PERF (style-recalc): this runs on every elapsed tick for the life of a run — write only what changed
+    // (an unconditional textContent replaces the text node and re-dirties the card's style every second)
+    setClass(card, 'paused', paused);
+    const verb = card.querySelector('.cp-verb'); if (verb) { const v = presenceVerb(); if (verb.textContent !== v) verb.textContent = v; }
     const tool = card.querySelector('.cp-tool');
     if (tool) {
       if (paused) {
@@ -432,19 +458,21 @@ const Chat = (() => {
         // fs.write — 2026-10-13); a clarify question is an ANSWER, not a grant
         const t = pend.tool === 'brief.ask' ? 'see the question above' : 'to ' + glance(actionPhrase(pend), 70);
         if (tool.textContent !== t) tool.textContent = t;
-        tool.classList.add('has'); tool.classList.add('paused-note'); tool.classList.remove('wait-note');
+        setClass(tool, 'has', true); setClass(tool, 'paused-note', true); setClass(tool, 'wait-note', false);
       } else {
-        tool.classList.remove('paused-note');
+        setClass(tool, 'paused-note', false);
         // the running tool wins; with none, the sidecar's own word on a slow/retrying model call (LIVE WAIT LINE)
         const t = presenceCurTool ? shortName(presenceCurTool) : waitNoteText(presenceWaitNote());
         if (tool.textContent !== t) paintToolLine(tool, t, presenceCurTool ? null : presenceWaitNote());
-        tool.classList.toggle('has', !!t);
-        tool.classList.toggle('wait-note', !presenceCurTool && !!t);   // the wait line WRAPS: its numbers never clip
+        setClass(tool, 'has', !!t);
+        setClass(tool, 'wait-note', !presenceCurTool && !!t);   // the wait line WRAPS: its numbers never clip
       }
     }
     const time = card.querySelector('.cp-time'); const txt = fmtElapsed(Channels.elapsedOf(activeWs.id, Date.now()));
     if (time && time.textContent !== txt) time.textContent = txt;
   }
+  /** class write only on a real change: classList.add/remove re-set the class attribute even when nothing moves */
+  function setClass(node, name, on) { if (node && node.classList && node.classList.contains(name) !== !!on) node.classList.toggle(name, !!on); }
   function startPresence(ws) {
     presenceCurTool = null;
     runRails = [];   // a fresh run folds only ITS OWN rails — never an earlier run's history
@@ -717,6 +745,15 @@ const Chat = (() => {
     if (steady) steady.flush();
     vanishNow++;
     try { if (ws) retirePriorRatings(ws.id); } finally { vanishNow--; }
+  }
+  /* A LIVE ROW REDRAWN IN PLACE (the crew's DELEGATED card, Delegated.repaint; the Commander 2026-12-05: "whenever I try to scroll
+     down to see the bottom of your message, it automatically scrolls up periodically"): SteadyView.reshape holds what the reader
+     sees, and a follower at the bottom stays on the newest line when the row grows under them. */
+  function reshapeRow(node, apply) {
+    if (!log || !node || !log.contains(node) || !log.clientHeight) { apply(); return; }
+    const following = stick && nearBottom();   // judged as autoscroll does: a follower a sub-pixel off the end still follows
+    if (steady) steady.reshape(node, apply); else apply();
+    if (following && log.scrollHeight - log.scrollTop - log.clientHeight > 0.5) log.scrollTop = log.scrollHeight;
   }
   function steadyOnScroll() { if (steady) steady.check(); }   // the reader's scrolling can take a waiting change out of view: it lands there
   /* THE SUMMARY IS THE REPLY'S FOOTER. The live card re-pins itself to the bottom on each elapsed tick, so where it
@@ -12651,7 +12688,7 @@ const Chat = (() => {
 
   // the store asks for a conversation's packed rows through the same reader (Workstreams.sourceIdsOf: a purge must see every run a session holds)
   if (typeof Workstreams !== 'undefined' && Workstreams.setHydrator) Workstreams.setHydrator(ws => hydrateHistory(ws, { windowMs: 20000 }));
-  return { init, load, paintTitle, deliverTurns, forgetSession, send, consentInspect, appendConsentDetails, revealHistory, revealAsk, copyText, continuityDiagnostics, refreshStarters, sendOrQueue, continueConnectorTask, stopActive, status, localLine, broadcast, renderProse, toolRailOf, openFile, answerConsent, consentPhrase: actionPhrase, reconcileBackgroundAsks, setSystem, getHistory, hydrateHistory, sealRows, sealSoon, contextRef, abort, isBusy, beatBusy: skillBeatBusy, beginInterview, endInterview, echoUser, prefill, rememberSent: recordSent, autoGrowInput, choices, clearChoices, retireDeskPrompt, typeLine, nudge, clearNudge, offerCuriosity, offerFork, planGoalPath, briefingReceipt, isComposerEngaged, canFocusSession, runMeta, runDidWork, awayDigest, awayReview, awayRate, sampleCard, workshopReturn, refreshIdBar: renderIdBar, refreshGroupControls: updateControls, refreshAgentIdentity, setRosterStatus, askBudgetSpent, spendAsk, clockLabel: fmtClock, breakLabel: fmtBreak, workspaceFileRefs, imageBlobUrl, readableUrl, isCommandAsk,
+  return { init, load, paintTitle, deliverTurns, reshapeRow, forgetSession, send, consentInspect, appendConsentDetails, revealHistory, revealAsk, copyText, continuityDiagnostics, refreshStarters, sendOrQueue, continueConnectorTask, stopActive, status, localLine, broadcast, renderProse, toolRailOf, openFile, answerConsent, consentPhrase: actionPhrase, reconcileBackgroundAsks, setSystem, getHistory, hydrateHistory, sealRows, sealSoon, contextRef, abort, isBusy, beatBusy: skillBeatBusy, beginInterview, endInterview, echoUser, prefill, rememberSent: recordSent, autoGrowInput, choices, clearChoices, retireDeskPrompt, typeLine, nudge, clearNudge, offerCuriosity, offerFork, planGoalPath, briefingReceipt, isComposerEngaged, canFocusSession, runMeta, runDidWork, awayDigest, awayReview, awayRate, sampleCard, workshopReturn, refreshIdBar: renderIdBar, refreshGroupControls: updateControls, refreshAgentIdentity, setRosterStatus, askBudgetSpent, spendAsk, clockLabel: fmtClock, breakLabel: fmtBreak, workspaceFileRefs, imageBlobUrl, readableUrl, isCommandAsk,
     // the COMMS '▤ saved' row's folder / copy-path keys and their path resolver, shared with MY WORK › DELIVERABLES' FILES rows (org pass 10-14, P24)
     folderButton, copyPathButton, fullSavedPath: absoluteArtifactPath };
 })();
