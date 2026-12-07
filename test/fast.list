@@ -1942,3 +1942,4 @@ test/perf-style-recalc-hudmode.test.js
 test/perf-style-recalc-warroom.test.js
 test/perf-style-recalc-dockglow.test.js
 test/perf-style-recalc-delegated.test.js
+test/perf-style-recalc-motion.test.js
