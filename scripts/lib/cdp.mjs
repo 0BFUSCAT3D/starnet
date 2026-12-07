@@ -15,12 +15,11 @@ import { join } from 'node:path';
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // STARNET_CHROME is the current name; SKYNET_CHROME stays as the back-compat alias.
-// After the env overrides come the standard macOS install paths, then the Windows ones.
+// No macOS paths are auto-discovered on purpose: agent task processes may not launch a browser, so on a Mac the
+// browser gates run only when STARNET_CHROME / SKYNET_CHROME names a binary, and skip cleanly otherwise.
 const CHROME_CANDIDATES = [
   process.env.STARNET_CHROME,
   process.env.SKYNET_CHROME,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/Applications/Chromium.app/Contents/MacOS/Chromium',
   'C:/Users/andro/AppData/Local/ms-playwright/chromium_headless_shell-1228/chrome-headless-shell-win64/chrome-headless-shell.exe',
   'C:/Users/andro/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
