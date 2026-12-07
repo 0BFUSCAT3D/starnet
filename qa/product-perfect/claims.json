@@ -18,7 +18,7 @@
   "expectedClaimCount": 37,
   "releaseSurface": {
     "algorithm": "sha256",
-    "sourceCommit": "3b793e0ab9c11d818968ff95bc492dccf92e8c64",
+    "sourceCommit": "fbcf9a8038d932fb5b8e62f89cf415b62719341c",
     "pathSetSha256": "732ed3eef84d62540719a3eb7048724c55405a65d24ba086b97e09321c422f28",
     "files": [
       {
@@ -353,8 +353,8 @@
       },
       {
         "path": "frontend/app/chat.js",
-        "bytes": 975029,
-        "sha256": "a993ee4fd018b50296821ef8598fa9d4972b11ef0edc723979edafe6dab4cb5c"
+        "bytes": 975830,
+        "sha256": "8cecd4be4a869cce031ac6e3dba077b402d56e1095ab7eaaf9eeb38e77305639"
       },
       {
         "path": "frontend/app/chatresize.js",
@@ -453,8 +453,8 @@
       },
       {
         "path": "frontend/app/delegated.js",
-        "bytes": 57421,
-        "sha256": "d7c63555ce38b1427617a903dc47509fff268fe182bec0abf5547293000cf80a"
+        "bytes": 58171,
+        "sha256": "1026d1ef47e7fb9e0e576a71ca57d2cfc0919c4e5b78f02e9adb9fde7a4ebc9c"
       },
       {
         "path": "frontend/app/deliverables.js",
@@ -528,8 +528,8 @@
       },
       {
         "path": "frontend/app/friendlyerror.js",
-        "bytes": 122505,
-        "sha256": "885035ceecfca378a6a4241a3f92e08af99b58843a6f9b424284aefdd1584511"
+        "bytes": 122669,
+        "sha256": "7044429d46b9c09da724b865cd8663bfc8a0da76409d8ccc5e02f93cbf19023c"
       },
       {
         "path": "frontend/app/fullscreen.js",
@@ -1138,8 +1138,8 @@
       },
       {
         "path": "frontend/app/runoutcome.js",
-        "bytes": 27603,
-        "sha256": "65edd5bc5818906b325fe49445d6de971311e4d2ef248fb2106e5a53edef0c85"
+        "bytes": 27681,
+        "sha256": "72ee86f421f1c6fa9f62ed0f1122791ccf480fd1b7ddb30957111cdacc0c5af8"
       },
       {
         "path": "frontend/app/save.js",
@@ -1263,8 +1263,8 @@
       },
       {
         "path": "frontend/app/steadyview.js",
-        "bytes": 17079,
-        "sha256": "5058b550f68f304ed7e1be3684059477ea5dc232cb47c1efcd993caf17324706"
+        "bytes": 20005,
+        "sha256": "b2195e11a113fd8f1ad3fc9b6ff3d205cc0f920a336cc6710e0b488a1dcbbe5a"
       },
       {
         "path": "frontend/app/steering-message.js",
@@ -1558,8 +1558,8 @@
       },
       {
         "path": "frontend/app/world.js",
-        "bytes": 991926,
-        "sha256": "a9d8515e8d9b73eb028e739c211f0ff7ec1139aeda8552e9d62532e667374c37"
+        "bytes": 992771,
+        "sha256": "16fe7654933ace43e44cdfb9972e1ece7077478e67aa62f8c135b2b93da083bf"
       },
       {
         "path": "frontend/app/worldlab.js",
@@ -1958,8 +1958,8 @@
       },
       {
         "path": "frontend/js/util.js",
-        "bytes": 43690,
-        "sha256": "11db2d2031a36f0063820886d588346da5b4a290f7332f0ac8bdbf8e92da7fff"
+        "bytes": 46440,
+        "sha256": "3da5c0c96dffff5d6f16dc493160d48b98e8f72407b3d8a254e3bd2f52548b04"
       },
       {
         "path": "frontend/plugin-kit/kit.css",
